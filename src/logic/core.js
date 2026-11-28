@@ -41,10 +41,26 @@ const owner=id=>S.owners.find(o=>o.id===id);
 const prop=id=>S.properties.find(p=>p.id===id);
 const tenant=id=>S.tenants.find(t=>t.id===id);
 const room=rid=>{for(const p of S.properties){const r=p.rooms.find(x=>x.id===rid);if(r)return r;}};
+const flat=fid=>{for(const p of S.properties){const f=(p.flats||[]).find(x=>x.id===fid);if(f)return f;}};
+const liveRooms=p=>p.rooms.filter(r=>!r.archived&&!(r.flat_id&&(p.flats||[]).find(f=>f.id===r.flat_id)?.archived));
+// A group is one block of the bill split: a flat (with its rooms) or, for older/single properties, one room.
+// shared = rooms under one flat meter (split equally); byRoom = each room has its own meter.
+function groups(p){
+  const rs=liveRooms(p),fl=(p.flats||[]).filter(f=>!f.archived);
+  return [...fl.map(f=>({f,rooms:rs.filter(r=>r.flat_id===f.id),shared:!!f.byRooms&&!f.roomMeters,byRoom:!!f.byRooms&&!!f.roomMeters})),
+    ...rs.filter(r=>!r.flat_id).map(r=>({rooms:[r]}))].filter(g=>!g.f||g.f.byRooms||g.rooms.length);
+}
+const groupMeters=g=>g.shared?[g.f]:g.rooms;
+const meters=p=>groups(p).flatMap(groupMeters);
+const meterOf=rid=>{const r=room(rid),f=r&&r.flat_id&&flat(r.flat_id);return f&&f.byRooms&&!f.roomMeters?f.id:rid;};
+const meterLabel=m=>room(m.id)?roomLabel(m.id):m.name;
+const roomLabel=rid=>{const r=room(rid);if(!r)return '';const f=r.flat_id&&flat(r.flat_id);return f?(f.byRooms?f.name+' \u00B7 '+r.name:f.name):r.name;};
 const activeProps=()=>S.properties.filter(p=>!p.archived);
 const activeOwners=()=>S.owners.filter(o=>!o.archived);
-const place=t=>prop(t.property_id).name+(prop(t.property_id).type!=='Flat'?' \u00B7 '+room(t.room_id).name:'');
-const uid=p=>p+Date.now().toString(36)+Math.floor(Math.random()*99);
+const place=t=>prop(t.property_id).name+(prop(t.property_id).type!=='Flat'?' \u00B7 '+roomLabel(t.room_id):'');
+// The counter keeps ids unique when several are made in the same millisecond (e.g. rooms of a new flat).
+let seq=0;
+const uid=p=>p+Date.now().toString(36)+(seq++%1296).toString(36).padStart(2,'0')+Math.floor(Math.random()*99);
 
 function inMonth(t,k){return t.moveIn.slice(0,7)<=k&&(!t.moveOut||t.moveOut.slice(0,7)>=k);}
 const currentTenants=()=>S.tenants.filter(t=>!t.moveOut);
@@ -68,22 +84,35 @@ function lastReading(field,id,k,start){
   for(let i=0;i<48;i++){const r=peek(p);if(r&&r[field][id]!=null)return r[field][id];p=prevKey(p);}
   return start;
 }
-const meterOpen=(rid,k)=>S.meterStarts[rid+'|'+k]??lastReading('meter',rid,k,room(rid).start);
+const meterOpen=(id,k)=>S.meterStarts[id+'|'+k]??lastReading('meter',id,k,(room(id)||flat(id)).start);
 const mainOpen=(pid,k)=>lastReading('main',pid,k,prop(pid).mainStart);
 
 function elecShares(pid,k,src){
   const p=prop(pid);src=src||peek(k);const out={},info={};
-  const units=rm=>{const c=src.meter[rm.id];return c==null?0:Math.max(0,c-meterOpen(rm.id,k));};
-  const occ=p.rooms.filter(rm=>occupants(rm.id,k).length);
-  p.rooms.forEach(rm=>info[rm.id]={units:units(rm),amount:0,vacant:!occupants(rm.id,k).length});
+  const units=m=>{const c=src.meter[m.id];return c==null?0:Math.max(0,c-meterOpen(m.id,k));};
+  const occN=rm=>occupants(rm.id,k).length;
+  const gs=groups(p).map(g=>({...g,occ:g.rooms.filter(occN)}));
+  gs.forEach(g=>{
+    groupMeters(g).forEach(m=>info[m.id]={units:units(m),amount:0,vacant:g.shared?!g.occ.length:!occN(m)});
+    g.units=groupMeters(g).reduce((s,m)=>s+units(m),0);
+    if(g.f)info[g.f.id]={...(info[g.f.id]||{}),units:g.units,amount:0,vacant:!g.occ.length};
+    if(g.shared)g.rooms.forEach(rm=>info[rm.id]={units:g.units,amount:0,vacant:!occN(rm)});
+  });
   const spread=(list,a)=>list.forEach((t,i)=>out[t.id]=i<list.length-1?Math.round(a/list.length):a-Math.round(a/list.length)*(list.length-1));
+  const share=(list,amt,w)=>{const tot=list.reduce((s,x)=>s+w(x),0);let given=0;
+    return list.map((x,i)=>{const a=i<list.length-1?Math.round(tot?amt*w(x)/tot:amt/list.length):amt-given;given+=a;return {a,pct:tot?w(x)/tot*100:100/list.length};});};
+  const occG=gs.filter(g=>g.occ.length);
   if(p.method==='none')return {out,info};
-  if(p.method==='whole'){spread(occ.flatMap(rm=>occupants(rm.id,k)),+src.bill[pid]||0);return {out,info};}
-  if(p.method==='split'){
-    const amt=+src.bill[pid]||0,tot=occ.reduce((s,rm)=>s+units(rm),0);let given=0;
-    occ.forEach((rm,i)=>{const a=i<occ.length-1?Math.round(tot?amt*units(rm)/tot:amt/occ.length):amt-given;given+=a;info[rm.id].amount=a;info[rm.id].pct=tot?units(rm)/tot*100:100/occ.length;});
-  }else occ.forEach(rm=>info[rm.id].amount=Math.round(units(rm)*p.rate));
-  occ.forEach(rm=>spread(occupants(rm.id,k),info[rm.id].amount));
+  if(p.method==='whole'){spread(occG.flatMap(g=>g.occ.flatMap(rm=>occupants(rm.id,k))),+src.bill[pid]||0);return {out,info};}
+  const rateOf=rm=>Math.round(units(rm)*p.rate);
+  const top=p.method==='split'?share(occG,+src.bill[pid]||0,g=>g.units)
+    :occG.map(g=>({a:g.byRoom?g.occ.reduce((s,rm)=>s+rateOf(rm),0):Math.round(g.units*p.rate)}));
+  occG.forEach((g,gi)=>{
+    const {a,pct}=top[gi];
+    if(g.f)Object.assign(info[g.f.id],{amount:a,pct});
+    const parts=!g.f?[{a,pct}]:g.byRoom&&p.method==='rate'?g.occ.map(rm=>({a:rateOf(rm)})):share(g.occ,a,g.byRoom?units:()=>1);
+    g.occ.forEach((rm,i)=>{info[rm.id].amount=parts[i].a;info[rm.id].pct=parts[i].pct;spread(occupants(rm.id,k),parts[i].a);});
+  });
   return {out,info};
 }
 function freeze(pid,k){
@@ -146,16 +175,16 @@ function badge(tid,k){
 
 function propMonth(pid,k){
   const p=prop(pid),r=peek(k),ts=tenantsIn(pid,k);
-  const filled=p.rooms.filter(rm=>occupants(rm.id,k).length).length;
+  const filled=liveRooms(p).filter(rm=>occupants(rm.id,k).length).length;
   const billed=ts.reduce((s,t)=>s+(bill(t.id,k)?.total||0),0),collected=ts.reduce((s,t)=>s+paidAmount(t.id,k),0);
   const elec=r&&r.saved[pid]?r.elecPaid[pid]||0:0;
   const exp=expensesIn(k,pid).filter(e=>!e.fromDeposit).reduce((s,e)=>s+e.amount,0);
-  return {filled,rooms:p.rooms.length,billed,collected,pending:billed-collected,elec,exp,share:collected-elec-exp,saved:!!(r&&r.saved[pid])};
+  return {filled,rooms:liveRooms(p).length,billed,collected,pending:billed-collected,elec,exp,share:collected-elec-exp,saved:!!(r&&r.saved[pid])};
 }
 
 const thisMonth=()=>key(TODAY.getFullYear(),TODAY.getMonth());
 const openMonth=pid=>{const k=thisMonth();return peek(k)?.saved[pid]?nextKey(k):k;};
-const roomProp=rid=>S.properties.find(p=>p.rooms.some(r=>r.id===rid));
+const roomProp=rid=>S.properties.find(p=>p.rooms.some(r=>r.id===rid)||(p.flats||[]).some(f=>f.id===rid));
 const ownerAt=(p,k)=>((p.ownerHist||[]).find(h=>k<=h.until)||{id:p.owner_id}).id;
 function setOwner(p,oid){
   const was={id:p.owner_id,hist:JSON.stringify(p.ownerHist||[])},until=prevKey(openMonth(p.id));
@@ -212,4 +241,4 @@ function remindMessage(tid,k){
 }
 const remindedOn=tid=>peek(K())?.reminded?.[tid];
 
-export {S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};
+export {meterLabel,flat,liveRooms,groups,groupMeters,meters,meterOf,roomLabel,S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};

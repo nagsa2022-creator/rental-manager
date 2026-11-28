@@ -87,7 +87,7 @@ function Main(){
       <View style={[s.header,{paddingTop:insets.top,height:56+insets.top}]}>
         <Pressable style={s.hbtn} onPress={()=>setDrawer(true)} hitSlop={4}><Feather name="menu" size={22} color={COL.text}/></Pressable>
         {stack.length>1?<Pressable style={s.hbtn} onPress={back}><Feather name="arrow-left" size={22} color={COL.text}/></Pressable>:<View style={s.hbtn}/>}
-        <Text style={s.title} numberOfLines={1}>{title}</Text>
+        <View style={{flex:1}}><Text style={s.app}>Rental Manager</Text><Text style={s.title} numberOfLines={1}>{title}</Text></View>
         {stack.length>1?<Pressable style={s.hbtn} onPress={home}><Feather name="home" size={20} color={COL.text}/></Pressable>:<View style={s.hbtn}/>}
         <View style={s.hbtn}/>
       </View>
@@ -107,7 +107,7 @@ function Drawer({active,top,onClose,jump}){
     const S=C.S;
     return [...S.tenants.filter(t=>hit(t.name,t.phone,C.room(t.room_id)?.name,C.prop(t.property_id)?.name)).map(t=>['tenant',t.id,t.name,C.place(t)+(t.moveOut&&t.moveOut<C.TODAY_ISO?' \u00B7 past':'')]),
       ...S.owners.filter(o=>hit(o.name,o.phone,o.upi)).map(o=>['owner',o.id,o.name,'Owner']),
-      ...S.properties.filter(p=>hit(p.name,...p.rooms.map(r=>r.name))).map(p=>['property',p.id,p.name,'Property'])].slice(0,8);
+      ...S.properties.filter(p=>hit(p.name,...p.rooms.map(r=>r.name),...(p.flats||[]).map(f=>f.name))).map(p=>['property',p.id,p.name,'Property'])].slice(0,8);
   },[q]);
   return <View style={StyleSheet.absoluteFill}>
     <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:'rgba(0,0,0,0.6)'}]} onPress={onClose}/>
@@ -149,7 +149,8 @@ export default function App(){
 const s=StyleSheet.create({
   header:{backgroundColor:COL.head,borderBottomWidth:1,borderBottomColor:COL.border,flexDirection:'row',alignItems:'center',paddingHorizontal:4},
   hbtn:{width:44,height:44,alignItems:'center',justifyContent:'center'},
-  title:{flex:1,textAlign:'center',color:COL.text,fontSize:17,fontWeight:'600'},
+  app:{textAlign:'center',color:COL.muted,fontSize:11,fontWeight:'600',letterSpacing:0.5},
+  title:{textAlign:'center',color:COL.text,fontSize:17,fontWeight:'600'},
   drawer:{position:'absolute',left:0,top:0,bottom:0,width:290,backgroundColor:COL.head,borderRightWidth:1,borderRightColor:COL.border,paddingHorizontal:12},
   search:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderColor:COL.border,borderRadius:10,paddingHorizontal:12,marginBottom:12,backgroundColor:COL.bg},
   res:{padding:10,borderRadius:8,backgroundColor:COL.card,marginBottom:6},

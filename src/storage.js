@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { DEFAULT_REMINDER, DEFAULT_TEMPLATE } from './logic/core';
+import { wrapRooms } from './logic/actions';
 
 const db=SQLite.openDatabaseSync('rental.db');
 
@@ -23,6 +24,7 @@ export function upgradeData(s){
   Object.keys(d).forEach(k=>{if(s.settings[k]===undefined)s.settings[k]=d[k];});
   ['owners','properties','tenants','expenses','payouts'].forEach(k=>{s[k]=s[k]||[];});
   s.meterStarts=s.meterStarts||{};s.months=s.months||{};
+  s.properties.forEach(wrapRooms);
   return s;
 }
 

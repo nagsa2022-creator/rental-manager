@@ -2,7 +2,7 @@
   "expo": {
     "name": "Rental Manager",
     "slug": "rental-manager",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -15,7 +15,7 @@
     },
     "android": {
       "package": "com.rentalmanager.app",
-      "versionCode": 3,
+      "versionCode": 4,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -25,7 +25,8 @@
     "plugins": [
       "expo-sqlite",
       "expo-document-picker",
-      ["expo-notifications", { "color": "#58A6FF" }]
+      ["expo-notifications", { "color": "#58A6FF" }],
+      "./plugins/arm64-only"
     ],
     "extra": {
       "eas": {

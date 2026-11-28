@@ -11,19 +11,41 @@ import { remind } from './Home';
 const num=v=>v===''||!Number.isFinite(+v)?undefined:+v;
 const AdvTag=({t})=>t.rentAdvance?<Tag c="blue">Rent in advance</Tag>:null;
 
-function Calc({p,rm,k,draft,sh}){
-  const v=draft.meter[rm.id],i=sh.info[rm.id],occ=C.occupants(rm.id,k),bad=v!=null&&v<C.meterOpen(rm.id,k);
+// m = the meter; rooms = the rooms it covers; of = flat name when this is a room meter inside a flat.
+function Calc({p,m,rooms,of,k,draft,sh}){
+  const v=draft.meter[m.id],i=sh.info[m.id],occ=rooms.flatMap(rm=>C.occupants(rm.id,k)),bad=v!=null&&v<C.meterOpen(m.id,k);
+  const share=of&&p.method==='split'?' of '+of+' share':' of bill';
   let line;
-  if(bad)line=<T c="red" style={{fontSize:13}}>Must be more than last reading ({C.meterOpen(rm.id,k)})</T>;
+  if(bad)line=<T c="red" style={{fontSize:13}}>Must be more than last reading ({C.meterOpen(m.id,k)})</T>;
   else if(v==null)line=<T v="small">{occ.length?'Type the new reading':'Not charged while vacant'}</T>;
   else if(i.vacant)line=<T v="small">{i.units} units {'\u00B7'} vacant, not charged</T>;
-  else if(p.method==='split')line=<T c="muted">{i.units} units {'\u00B7'} {i.pct.toFixed(1)}% of bill = <T c="orange" style={{fontWeight:'700'}}>{C.fmt(i.amount)}</T></T>;
+  else if(p.method==='split')line=<T c="muted">{i.units} units {'\u00B7'} {(i.pct??100).toFixed(1)}%{share} = <T c="orange" style={{fontWeight:'700'}}>{C.fmt(i.amount)}</T></T>;
   else line=<T c="muted">{i.units} units {'\u00D7'} {C.rate(p.rate)} = <T c="orange" style={{fontWeight:'700'}}>{C.fmt(i.amount)}</T></T>;
-  return <View style={{marginTop:6}}>{line}{occ.length>1&&v!=null&&!bad?<T v="small">{C.fmt(i.amount/occ.length)} each for {occ.length} tenants</T>:null}</View>;
+  const occRooms=rooms.filter(rm=>C.occupants(rm.id,k).length);
+  const each=rooms.length>1&&occRooms.length?`${occRooms.map(rm=>rm.name+' '+C.fmt(sh.info[rm.id].amount)).join(' \u00B7 ')}${occRooms.length<rooms.length?' (empty rooms not charged)':''}`
+    :occ.length>1?`${C.fmt(i.amount/occ.length)} each for ${occ.length} tenants`:null;
+  return <View style={{marginTop:6}}>{line}{v!=null&&!bad&&!i.vacant&&each?<T v="small">{each}</T>:null}</View>;
+}
+function MeterRow({p,m,label,rooms,of,k,d,set,sh}){
+  const occ=rooms.flatMap(rm=>C.occupants(rm.id,k)),bad=d.meter[m.id]!=null&&d.meter[m.id]<C.meterOpen(m.id,k);
+  return <View style={{paddingVertical:12,borderTopWidth:1,borderTopColor:COL.border,opacity:occ.length?1:0.6}}>
+    <Row><T style={{fontWeight:'600',flex:1}}>{label} {'\u00B7'} {occ.map(t=>t.name).join(', ')||'Vacant'}</T><T v="small">Last: {C.meterOpen(m.id,k)}</T></Row>
+    <Field style={{marginTop:8,marginBottom:0}} keyboard="num" placeholder={occ.length?'New reading':'Reading (optional)'} value={d.meter[m.id]??''} onChangeText={v=>set('meter',m.id,v)} err={bad}/>
+    <Calc p={p} m={m} rooms={rooms} of={of} k={k} draft={d} sh={sh}/></View>;
+}
+function SubMeters({p,k,d,set,sh}){
+  return C.groups(p).map(g=>{
+    const row=(m,label,rooms,of)=><MeterRow key={m.id} p={p} m={m} label={label} rooms={rooms} of={of} k={k} d={d} set={set} sh={sh}/>;
+    if(!g.byRoom)return row(g.shared?g.f:g.rooms[0],g.shared?`${g.f.name} (${g.rooms.map(r=>r.name).join(', ')})`:(g.f||g.rooms[0]).name,g.rooms);
+    const fi=sh.info[g.f.id];
+    return <View key={g.f.id} style={{borderTopWidth:1,borderTopColor:COL.border,paddingTop:12}}>
+      <Row><T style={{fontWeight:'700'}}>{g.f.name}</T>{fi&&fi.amount?<T c="muted">{fi.units} units {'\u00B7'} <T c="orange" style={{fontWeight:'700'}}>{C.fmt(fi.amount)}</T></T>:null}</Row>
+      <View style={{paddingLeft:12}}>{g.rooms.map(rm=>row(rm,rm.name,[rm],g.f.name))}</View></View>;
+  });
 }
 function PropSummary({p,k,draft,sh}){
   const mainU=draft.main[p.id]!=null?draft.main[p.id]-C.mainOpen(p.id,k):null;
-  const subU=p.method==='whole'?null:p.rooms.reduce((s,rm)=>s+(sh.info[rm.id].units||0),0);
+  const subU=p.method==='whole'?null:C.meters(p).reduce((s,m)=>s+(sh.info[m.id].units||0),0);
   const charged=Object.values(sh.out).reduce((s,a)=>s+a,0);
   return <View style={{marginTop:6}}>
     {mainU!=null&&mainU>=0?<Line l="Main meter" r={mainU+' units'} lc="green" rc="green"/>:null}
@@ -44,7 +66,11 @@ function UtilityMonth({scrollRef,bottomInset}){
     ctx.run(A.saveReadings(k,d));
   };
   const props=C.activeProps();
-  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={props.some(p=>p.method!=='none')?<Btn title="Save readings" onPress={()=>save()}/>:null}>
+  const [start]=useState(()=>JSON.stringify(d));const changed=JSON.stringify(d)!==start;
+  const need=props.filter(p=>p.method!=='none'&&p.method!=='whole').flatMap(p=>C.groups(p).flatMap(g=>C.groupMeters(g).filter(m=>(g.shared?g.rooms:[m]).some(rm=>C.occupants(rm.id,k).length))));
+  const filled=need.filter(m=>d.meter[m.id]!=null).length;
+  const label='Save readings'+(need.length?` \u00B7 ${filled} of ${need.length} filled`:'');
+  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={props.some(p=>p.method!=='none')?<Btn title={label} disabled={!changed&&props.every(p=>p.method==='none'||r.saved[p.id])} onPress={()=>save()}/>:null}>
     <MonthBar/>
     <T c="muted" style={{marginHorizontal:4,marginBottom:12}}>Last month's reading is shown above each box. Just type the new numbers. Water bills go in <T c="blue" onPress={()=>ctx.go('expenses')}>Other expenses</T>.</T>
     {!props.length?<Empty>No properties yet. Add one under Properties.</Empty>:null}
@@ -60,11 +86,7 @@ function UtilityMonth({scrollRef,bottomInset}){
           <Field style={{flex:1}} label={'New reading \u00B7 Last: '+C.mainOpen(p.id,k)} keyboard="num" placeholder="Reading" value={d.main[p.id]??''} onChangeText={v=>set('main',p.id,v)} err={d.main[p.id]!=null&&d.main[p.id]<C.mainOpen(p.id,k)}/>
           <Field style={{flex:1}} label={p.method==='rate'?'Bill amount (optional)':'Bill amount'} keyboard="num" placeholder={'\u20B9'} value={d.bill[p.id]??''} onChangeText={v=>set('bill',p.id,v)}/></Row>
         {p.method!=='whole'?<View><T style={{fontWeight:'700',fontSize:13,color:COL.sec,marginBottom:4}}>Sub-meters</T>
-          {p.rooms.map(rm=>{const occ=C.occupants(rm.id,k),bad=d.meter[rm.id]!=null&&d.meter[rm.id]<C.meterOpen(rm.id,k);
-            return <View key={rm.id} style={{paddingVertical:12,borderTopWidth:1,borderTopColor:COL.border,opacity:occ.length?1:0.6}}>
-              <Row><T style={{fontWeight:'600',flex:1}}>{rm.name} {'\u00B7'} {occ.map(t=>t.name).join(', ')||'Vacant'}</T><T v="small">Last: {C.meterOpen(rm.id,k)}</T></Row>
-              <Field style={{marginTop:8,marginBottom:0}} keyboard="num" placeholder={occ.length?'New reading':'Reading (optional)'} value={d.meter[rm.id]??''} onChangeText={v=>set('meter',rm.id,v)} err={bad}/>
-              <Calc p={p} rm={rm} k={k} draft={d} sh={sh}/></View>;})}</View>
+          <SubMeters p={p} k={k} d={d} set={set} sh={sh}/></View>
           :<T c="muted">{ts.map(t=>t.name).join(', ')||'No tenant'} {ts.length>1?'share':'pays'} the whole bill.</T>}
         <PropSummary p={p} k={k} draft={d} sh={sh}/></Card>;
     })}
@@ -74,8 +96,8 @@ function UtilityMonth({scrollRef,bottomInset}){
         const ch=C.tenantsIn(p.id,m).reduce((s,t)=>s+(x.bills[t.id]?.elec||0),0);return [C.monthName(m)+' '+m.slice(0,4),mu,C.fmt(x.elecPaid[p.id]||0),C.fmt(ch)];});
       return <View key={p.id}><T style={{fontWeight:'600',margin:4}}>{p.name}</T>
         <Table head={['Month','Main units','Bill','Charged']} rows={rows} widths={[100,90,90,90]}/>
-        {p.rooms.map(rm=>{const ms=Object.keys(C.S.months).sort().reverse().filter(m=>C.peek(m).meter[rm.id]!=null).slice(0,6);
-          return <T key={rm.id} v="small" style={{marginHorizontal:4,marginTop:-6,marginBottom:10}}><T v="small" style={{fontWeight:'700'}}>{rm.name}:</T> {ms.map(m=>`${C.monthName(m)} ${C.peek(m).meter[rm.id]-C.meterOpen(rm.id,m)}u`).join(' \u00B7 ')||'no readings'}</T>;})}</View>;
+        {C.meters(p).map(rm=>{const ms=Object.keys(C.S.months).sort().reverse().filter(m=>C.peek(m).meter[rm.id]!=null).slice(0,6);
+          return <T key={rm.id} v="small" style={{marginHorizontal:4,marginTop:-6,marginBottom:10}}><T v="small" style={{fontWeight:'700'}}>{C.meterLabel(rm)}:</T> {ms.map(m=>`${C.monthName(m)} ${C.peek(m).meter[rm.id]-C.meterOpen(rm.id,m)}u`).join(' \u00B7 ')||'no readings'}</T>;})}</View>;
     })}
   </Page>;
 }

@@ -13,6 +13,9 @@ import { askNotificationPermission } from '../platform';
 
 const STEPS=['Add an owner','Add a property','Set meter readings','Add tenants'];
 
+// Shown when going Back to a step that is already done, so Save is not pressed twice.
+const Done=({text,next})=><View><Line l={text} lc="green"/><Gap/><Btn title="Next" onPress={next}/></View>;
+
 export default function Setup({onDone}){
   const ctx=useApp();
   const [step,setStep]=useState(0);
@@ -28,10 +31,11 @@ export default function Setup({onDone}){
     <T v="small" style={{marginTop:14}}>Restoring brings back all owners, properties, tenants, readings, payments and statements.</T></View>;
   const p=pid&&C.prop(pid);
   const body=[null,
-    <OwnerForm cancel={false} ok="Save owner" onDone={next}/>,
-    <PropertyForm cancel={false} onDone={id=>{setPid(id);next();}}/>,
+    C.S.owners.length?<Done text={'Owner added: '+C.S.owners.map(o=>o.name).join(', ')} next={next}/>:<OwnerForm cancel={false} ok="Save owner" onDone={next}/>,
+    pid&&C.prop(pid)?<Done text={'Property added: '+C.prop(pid).name} next={next}/>:<PropertyForm cancel={false} onDone={id=>{setPid(id);next();}}/>,
     p?<View><T c="muted" style={{marginBottom:12}}>Today's reading on each meter of {p.name}.</T>
-      {p.rooms.map(rm=><EditField key={rm.id} label={rm.name} keyboard="num" value={rm.start} onSave={v=>{rm.start=+v||0;ctx.persist();}}/>)}
+      {p.method==='none'||p.method==='whole'?<T v="small" style={{marginBottom:12}}>No sub-meters to set for this property.</T>
+        :C.meters(p).map(m=><EditField key={m.id} label={C.meterLabel(m)} keyboard="num" value={m.start} onSave={v=>{m.start=+v||0;ctx.persist();}}/>)}
       <Btn title="Next" onPress={next}/></View>:<T c="muted">No property yet.</T>,
     <View>{C.S.tenants.length?<Card>{C.S.tenants.map(t=><Line key={t.id} l={t.name} r={C.place(t)} rc="muted"/>)}</Card>:null}
       <MoveIn key={n} cancel={false} pid={pid} onDone={()=>setN(x=>x+1)}/><Gap/>
