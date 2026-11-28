@@ -44,7 +44,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-            - name: Name APK as app name and version
+      - name: Name APK as app name and version
         run: |
           APK_NAME="$(node -p "require('./app.json').expo.name.replace(/\\s+/g,'')")_$(node -p "require('./app.json').expo.version")"
           mv android/app/build/outputs/apk/release/app-release.apk "$APK_NAME.apk"
