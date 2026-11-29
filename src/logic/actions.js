@@ -169,12 +169,14 @@ export function deleteNode(id){
   p.rooms=p.rooms.filter(r=>!ids.includes(r.id));
   return ok(`${n.name} deleted`,()=>{p.rooms=was;});
 }
+const typeProblem=(p,type,common=p.common)=>{
+  if(type!=='Flat'||p.type==='Flat')return null;
+  const only=p.rooms.length===1?p.rooms[0]:null;
+  return !only||only.archived||kindOf(only)==='floor'||meterType(only)!=='sub'||common?'Only a property with one flat or room (with a sub-meter) can become a single unit':null;
+};
 export function setType(pid,type){
   const p=prop(pid);if(p.type===type)return ok();
-  if(type==='Flat'){
-    const only=p.rooms.length===1?p.rooms[0]:null;
-    if(!only||only.archived||kindOf(only)==='floor'||meterType(only)!=='sub'||p.common)return fail('Only a property with one flat or room (with a sub-meter) can become a single unit');
-  }
+  const bad=typeProblem(p,type);if(bad)return fail(bad);
   const was=p.type;p.type=type;
   return ok('Property type changed',()=>{p.type=was;});
 }
@@ -202,6 +204,7 @@ export function archiveProp(pid){
   return ok();
 }
 export function doArchiveProp(pid){prop(pid).archived=true;return ok('Property archived',()=>{prop(pid).archived=false;},{back:true});}
+export function restoreProp(pid){prop(pid).archived=false;return ok('Property restored',()=>{prop(pid).archived=true;});}
 
 export const partRent=(base,date,isIn)=>{const k=date.slice(0,7),dim=C.daysIn(k),d=+date.slice(8),days=isIn?dim-d+1:d;return {days,dim,part:Math.round(base*days/dim)};};
 export function saveMoveIn(f){
@@ -291,9 +294,59 @@ export function delExpense(id){
   return ok(`${e.cat} removed`,()=>{C.S.expenses.splice(i,0,e);});
 }
 
+// Edit pages: check every field first, then apply all changes at once with a single Undo.
+export const hasReading=(field,id)=>Object.values(S().months).some(m=>m[field]&&m[field][id]!=null);
+const bad=(msg,field)=>({ok:false,msg,field});
+// Undo restores the fields this page edits. The room list is left alone, so rooms added after saving stay.
+const keep=o=>{const {rooms,...rest}=o,snap=JSON.parse(JSON.stringify(rest));return ()=>{Object.keys(o).forEach(k=>{if(k!=='rooms')delete o[k];});Object.assign(o,snap);};};
+const numOr=(v,d)=>v===''||v==null?d:+v;
+export function saveOwner(oid,f){
+  const o=owner(oid),n=(f.name||'').trim();if(!n)return bad('Enter a name','name');
+  const ph=phoneIn(f.phone);if(ph===null)return bad(PHONE_ERR,'phone');
+  const undo=keep(o);Object.assign(o,{name:n,phone:ph,upi:(f.upi||'').trim()});
+  return ok('Saved',undo,{back:true});
+}
+export function saveTenant(tid,f){
+  const t=tenant(tid),n=(f.name||'').trim();if(!n)return bad('Enter a name','name');
+  const ph=phoneIn(f.phone);if(ph===null)return bad(PHONE_ERR,'phone');
+  const due=+f.due_day;if(!(Number.isInteger(due)&&due>=1&&due<=28))return bad('Due day must be from 1 to 28','due_day');
+  const moved=f.room_id&&f.room_id!==t.room_id;if(moved&&!placeOk(t.property_id,f.room_id))return bad('Pick a flat or room','room_id');
+  const undo=keep(t);Object.assign(t,{name:n,phone:ph,due_day:due,rentAdvance:!!f.rentAdvance});
+  if(moved)t.room_id=f.room_id;if(f.depositWith&&!t.depositReturn)t.depositWith=f.depositWith;
+  return ok(moved?`Saved. ${C.roomLabel(t.room_id)} applies to months you save from now.`:'Saved',undo,{back:true});
+}
+export function saveProperty(pid,f){
+  const p=prop(pid),n=(f.name||'').trim();if(!n)return bad('Enter a name','name');
+  const tp=typeProblem(p,f.type,!!f.common);if(tp)return bad(tp,'type');
+  if(f.method==='rate'&&!(+f.rate>0))return bad('Enter the rate per unit','rate');
+  const undo=keep(p),b=C.billable(p),before=p.method,elec=f.method!==p.method||(f.method==='rate'&&+f.rate!==+p.rate);
+  p.name=n;p.type=f.type;p.method=f.method;if(f.method==='rate')p.rate=+f.rate;
+  if(!hasReading('main',pid))p.mainStart=numOr(f.mainStart,p.mainStart||0);
+  if(p.type==='Rooms'&&['split','rate'].includes(p.method)){
+    if(f.common){p.common=true;if(!hasReading('meter',commonOf(pid)))p.commonStart=numOr(f.commonStart,p.commonStart||0);}else p.common=false;
+  }
+  const u=p.type==='Flat'&&p.rooms[0];if(u&&f.unitStart!=null&&!hasReading('meter',u.id))u.start=numOr(f.unitStart,u.start||0);
+  if(before==='none'&&p.method!=='none')clearAutoNoBill(pid);else billOn(p,b);
+  return ok(elec?'Saved. Electricity changes apply to months you save from now.':'Saved',undo,{back:true});
+}
+export function saveNode(id,f){
+  const p=roomProp(id),n=nodeAt(p,id),name=(f.name||'').trim();if(!name)return bad('Enter a name','name');
+  if(f.meter==='main'&&f.method==='rate'&&f.rate!==''&&!(+f.rate>0))return bad('Enter the rate per unit','rate');
+  const undo=keep(n),b=C.billable(p);
+  n.name=name;n.meter=f.meter;
+  if(f.meter==='main'){n.method=f.method||'split';if(n.method==='rate'&&f.rate!=='')n.rate=+f.rate;if(!hasReading('main',id))n.mainStart=numOr(f.mainStart,n.mainStart||0);}
+  else delete n.method;
+  if(f.meter==='sub'&&!hasReading('meter',id))n.start=numOr(f.start,n.start||0);
+  if(kindOf(n)!=='room'&&!C.isLeaf(p,n)){
+    if(f.common){n.common=true;if(!hasReading('meter',commonOf(id)))n.commonStart=numOr(f.commonStart,n.commonStart||0);}else n.common=false;
+  }
+  billOn(p,b);
+  return ok('Saved',undo);
+}
+
 export const isBackup=d=>!!(d&&d.months&&d.tenants&&d.owners&&d.properties);
 export function emptyState(){
   return {owners:[],properties:[],tenants:[],expenses:[],payouts:[],meterStarts:{},
-    settings:{template:C.DEFAULT_TEMPLATE,reminder:C.DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full'},months:{}};
+    settings:{template:C.DEFAULT_TEMPLATE,reminder:C.DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full',textSize:'normal'},months:{}};
 }
 export {baseRent,nextKey,dayMonYr};

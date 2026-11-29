@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { View, Pressable } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import * as C from '../logic/core';
 import * as A from '../logic/actions';
 import { useApp } from '../ui/ctx';
 import { COL } from '../ui/theme';
-import { T, Card, Row, Btn, Gap, Link, Badge, Section, Line, Field, EditField, Seg, Select, KV, MonthBar, Page, H3, SheetBtns, ListItem, Chev } from '../ui/kit';
+import { T, Card, Row, Btn, Link, Badge, Section, Line, Field, Seg, Select, KV, MonthBar, Page, H3, SheetBtns, ListItem, Chev, Note, Empty, Pair, EditPage } from '../ui/kit';
 import { moveProp } from './Owners';
 import { MoveIn } from './Tenants';
 
@@ -39,107 +40,133 @@ export function PropertyForm({onDone,cancel=true}){
 export function Properties({scrollRef,bottomInset}){
   const ctx=useApp(),k=C.K(),arch=C.S.properties.filter(p=>p.archived);
   const add=()=>{if(!C.activeOwners().length)return ctx.toast('Add an owner first');ctx.sheet(<View><H3>Add property</H3><PropertyForm/></View>);};
-  return <Page scrollRef={scrollRef} bottomInset={bottomInset}>
-    <MonthBar/>
+  return <Page scrollRef={scrollRef} bottomInset={bottomInset} fab={add}>
+    {C.activeProps().length?<Section style={{marginTop:4}}>{C.monthLong(k)}</Section>:<Empty>No properties yet. Tap + to add one.</Empty>}
     {C.activeProps().map(p=><Card key={p.id} onPress={()=>ctx.go('property',p.id)}>
       <Row><View style={{flex:1}}><T v="name">{p.name}</T><T v="small">{p.type==='Rooms'?`${C.liveRooms(p).length} flats/rooms`:'Single unit'} {'\u00B7'} {C.owner(p.owner_id)?.name} {'\u00B7'} {C.METHOD_SHORT[p.method]}</T></View><Chev/></Row>
       <KV s={C.propMonth(p.id,k)}/></Card>)}
     {arch.length?<><Section>Archived</Section><Card flush>{arch.map(p=><ListItem key={p.id} onPress={()=>ctx.go('property',p.id)}><T c="muted">{p.name}</T></ListItem>)}</Card></>:null}
-    <Btn kind="outline" title="+ Add property" onPress={add}/>
   </Page>;
 }
 
-const hasRead=(field,id)=>Object.values(C.S.months).some(m=>m[field]&&m[field][id]!=null);
-// A starting reading, locked once readings exist, with the meter-replaced link.
-function MeterStart({id,label='Starting meter reading',value,onSave}){
-  const ctx=useApp();
-  return <Row gap={10} align="flex-end" style={{marginTop:8,marginBottom:14}}>
-    <EditField style={{flex:1,marginBottom:0}} label={label} keyboard="num" value={value} editable={!hasRead('meter',id)} onSave={onSave}/>
-    <View style={{paddingBottom:12}}><Link title="Meter replaced?" onPress={()=>ctx.sheet(<ReplaceMeter rid={id}/>)}/></View></Row>;
-}
 const Who=({rm,k})=>{const occ=C.occupants(rm.id,k);return occ.length?<T v="small">{occ.map(t=>t.name).join(', ')}</T>:<Badge b={{text:'Vacant',kind:'grey'}}/>;};
 const summary=n=>[KIND[C.kindOf(n)],C.meterType(n)==='main'?'Own main meter \u00B7 '+C.METHOD_SHORT[C.methodOf(n)]:C.meterType(n)==='sub'?'Sub-meter':'No meter',n.common?'Common area meter':null].filter(Boolean).join(' \u00B7 ');
-// Archive when it has history, delete when it was never used.
-function NodeActions({n}){
-  const ctx=useApp(),t=KIND[C.kindOf(n)].toLowerCase();
-  if(n.archived)return <Link title="Restore" onPress={()=>ctx.run(A.archiveNode(n.id,false))}/>;
-  return A.nodeHasHistory(n.id)?<Link title="Archive" onPress={()=>ctx.ask(`Archive ${n.name}?`,`The ${t} and everything inside it is hidden and not charged. History is kept and you can restore it later.`,`Archive ${t}`,()=>ctx.run(A.archiveNode(n.id,true)))}/>
-    :<Link title="Delete" style={{color:COL.danger}} onPress={()=>ctx.ask(`Delete ${n.name}?`,'It and everything inside it will be removed completely.','Delete',()=>ctx.run(A.deleteNode(n.id)))}/>;
-}
-function NodeCard({p,n,k,depth}){
-  const ctx=useApp(),off=!!n.archived,leaf=C.isLeaf(p,n),busy=leaf&&C.occupants(n.id,k).length>0;
+const str=v=>v==null?'':String(v);
+function NodeCard({p,n,k}){
+  const ctx=useApp(),[open,setOpen]=useState(true),off=!!n.archived,leaf=C.isLeaf(p,n),busy=leaf&&C.occupants(n.id,k).length>0;
   const ch=p.rooms.filter(r=>C.parentOf(r)===n.id).sort((a,b)=>!!a.archived-!!b.archived);
   return <View style={{paddingVertical:12,borderTopWidth:1,borderTopColor:COL.border,opacity:off?0.55:1}}>
-    <Row><View style={{flex:1}}><T style={{fontWeight:'700',fontSize:15}}>{n.name}</T><T v="small">{off?'Archived':summary(n)}</T></View>{leaf&&!off?<Who rm={n} k={k}/>:null}</Row>
+    <Pressable onPress={ch.length?()=>setOpen(!open):undefined}><Row>
+      {ch.length?<Feather name={open?'chevron-down':'chevron-right'} size={18} color={COL.sec} style={{marginRight:6}}/>:null}
+      <View style={{flex:1}}><T style={{fontWeight:'700',fontSize:15}}>{n.name}</T><T v="small">{off?'Archived':summary(n)}{ch.length&&!open?` \u00B7 ${ch.length} inside`:''}</T></View>
+      {leaf&&!off?<Who rm={n} k={k}/>:null}</Row></Pressable>
     <Row justify="flex-start" gap={18} style={{marginTop:10,flexWrap:'wrap'}}>
-      {off?null:<Link title="Settings" onPress={()=>ctx.sheet(<NodeSheet id={n.id}/>)}/>}
+      {off?<Link title="Restore" onPress={()=>ctx.run(A.archiveNode(n.id,false))}/>:<Link title="Settings" onPress={()=>ctx.sheet(<NodeSheet id={n.id}/>)}/>}
       {leaf&&!off&&!busy?<Link title="+ Move a tenant in" onPress={()=>ctx.sheet(<MoveIn pid={p.id} rid={n.id}/>)}/>:null}
-      {off||busy?null:A.childKinds(p.id,n.id).map(kd=><Link key={kd} title={'+ Add '+KIND[kd].toLowerCase()} onPress={()=>ctx.sheet(<AddNode pid={p.id} parent={n.id} kind={kd}/>)}/>)}
-      <NodeActions n={n}/></Row>
-    {ch.length?<View style={{marginTop:10,paddingLeft:12,borderLeftWidth:2,borderLeftColor:COL.border}}>{ch.map(c=><NodeCard key={c.id} p={p} n={c} k={k} depth={depth+1}/>)}</View>:null}
+      {off||busy?null:A.childKinds(p.id,n.id).map(kd=><Link key={kd} title={'+ Add '+KIND[kd].toLowerCase()} onPress={()=>ctx.sheet(<AddNode pid={p.id} parent={n.id} kind={kd}/>)}/>)}</Row>
+    {ch.length&&open?<View style={{marginTop:10,paddingLeft:12,borderLeftWidth:2,borderLeftColor:COL.border}}>{ch.map(c=><NodeCard key={c.id} p={p} n={c} k={k}/>)}</View>:null}
   </View>;
 }
-function CommonFields({id,node,run,saved}){
-  const on=!!node.common,isProp=!!C.prop(id);
-  return <View><Lbl>Common area sub-meter?</Lbl><Seg options={YESNO} value={on?'yes':'no'} onChange={v=>run(A.setCommon(id,v==='yes'))}/>
-    <T v="small" style={{marginTop:6,marginBottom:on?0:14}}>{isProp?'Its share of the bill is divided equally between the floors (or flats and rooms directly under the property) that have tenants.':'Its share is divided equally between the flats and rooms inside that have tenants.'}</T>
-    {on?<MeterStart id={C.commonOf(id)} label="Common area starting reading" value={node.commonStart} onSave={v=>{node.commonStart=+v;saved();}}/>:null}</View>;
-}
+// A starting reading that is locked once readings exist.
+const StartField=({label,value,onChangeText,locked,error,style})=><Field label={label} keyboard="num" value={value} onChangeText={onChangeText} editable={!locked} error={error} style={style}/>;
+const ReplaceLink=({id})=>{const ctx=useApp();return <View style={{marginTop:-6,marginBottom:14}}><Link title="Meter replaced?" onPress={()=>ctx.sheet(<ReplaceMeter rid={id}/>)}/></View>;};
+// Floor, flat or room settings. Nothing changes until Save.
 function NodeSheet({id}){
-  const ctx=useApp(),[,tick]=useState(0),p=C.roomProp(id),n=p&&C.nodeAt(p,id);if(!n)return null;
-  const run=r=>{ctx.run(r,{close:false});tick(x=>x+1);};
-  const saved=()=>{ctx.persist();ctx.refresh();ctx.toast('Saved');tick(x=>x+1);};
-  const mt=C.meterType(n),kind=C.kindOf(n),m=C.methodOf(n);
-  return <View><H3 sub={C.roomLabel(id)}>{KIND[kind]} settings</H3>
-    <EditField label="Name" value={n.name} onSave={v=>run(A.setNode(id,'name',v))}/>
-    <View style={{marginBottom:6}}><Lbl>Electricity meter</Lbl><Seg options={METER_OPTS} value={mt} onChange={v=>run(A.setNode(id,'meter',v))}/></View>
-    <T v="small" style={{marginBottom:14}}>{METER_HELP[mt]}</T>
-    {mt==='main'?<>
-      <View style={{marginBottom:6}}><Lbl>How is its bill charged?</Lbl><Seg options={Object.entries(C.METHOD_SHORT)} value={m} onChange={v=>run(A.setNode(id,'method',v))}/></View>
-      <T v="small" style={{marginBottom:14}}>{A.METHOD_HELP[m]}</T>
-      {m==='rate'?<EditField label={'Rate (\u20B9 per unit)'} keyboard="num" value={n.rate??p.rate} onSave={v=>run(A.setNode(id,'rate',+v))}/>:null}
-      {m!=='none'?<EditField label="Main meter starting reading" keyboard="num" value={n.mainStart} editable={!hasRead('main',id)} onSave={v=>{n.mainStart=+v;saved();}}/>:null}</>:null}
-    {mt==='sub'?<MeterStart id={id} value={n.start} onSave={v=>{n.start=+v;saved();}}/>:null}
-    {kind!=='room'&&!C.isLeaf(p,n)?<CommonFields id={id} node={n} run={run} saved={saved}/>:null}
-    <Gap/><Btn title="Done" kind="outline" onPress={ctx.closeSheet}/></View>;
+  const ctx=useApp(),p=C.roomProp(id),n=p&&C.nodeAt(p,id);
+  const [f,setF]=useState(()=>n&&{name:n.name,meter:C.meterType(n),method:C.methodOf(n),rate:str(n.rate??p.rate),mainStart:str(n.mainStart),start:str(n.start),common:!!n.common,commonStart:str(n.commonStart)}),[err,setErr]=useState({});
+  if(!n)return null;
+  const set=k=>v=>{setF(x=>({...x,[k]:v}));setErr({});};
+  const kind=KIND[C.kindOf(n)],t=kind.toLowerCase(),hist=A.nodeHasHistory(id),group=C.kindOf(n)!=='room'&&!C.isLeaf(p,n);
+  const save=()=>{const r=A.saveNode(id,f);if(!r.ok)return setErr({[r.field]:r.msg});ctx.run(r);};
+  const archive=()=>ctx.ask(`Archive ${n.name}?`,`The ${t} and everything inside it is hidden and not charged. History is kept and you can restore it later.`,'Archive',()=>ctx.run(A.archiveNode(id,true)));
+  const del=()=>{if(hist)return ctx.toast('This has tenants or readings. Archive it instead.');ctx.ask(`Delete ${n.name}?`,'It and everything inside it will be removed completely.','Delete',()=>ctx.run(A.deleteNode(id)));};
+  return <View><H3 sub={C.roomLabel(id)}>{kind} settings</H3>
+    <Field label="Name" value={f.name} onChangeText={set('name')} error={err.name}/>
+    <View style={{marginBottom:6}}><Lbl>Electricity meter</Lbl><Seg options={METER_OPTS} value={f.meter} onChange={set('meter')}/></View>
+    <T v="small" style={{marginBottom:14}}>{METER_HELP[f.meter]}</T>
+    {f.meter==='main'?<>
+      <View style={{marginBottom:6}}><Lbl>How is its bill charged?</Lbl><Seg options={Object.entries(C.METHOD_SHORT)} value={f.method} onChange={set('method')}/></View>
+      <T v="small" style={{marginBottom:14}}>{A.METHOD_HELP[f.method]}</T>
+      <Pair a={f.method==='rate'?<Field label={'Rate (\u20B9 per unit)'} keyboard="num" value={f.rate} onChangeText={set('rate')} error={err.rate}/>:null}
+        b={f.method!=='none'?<StartField label="Main meter start" value={f.mainStart} onChangeText={set('mainStart')} locked={A.hasReading('main',id)}/>:null}/></>:null}
+    {f.meter==='sub'?<><StartField label="Starting meter reading" value={f.start} onChangeText={set('start')} locked={A.hasReading('meter',id)}/><ReplaceLink id={id}/></>:null}
+    {group?<><Lbl>Common area sub-meter?</Lbl><Seg options={YESNO} value={f.common?'yes':'no'} onChange={v=>set('common')(v==='yes')}/>
+      <T v="small" style={{marginTop:6,marginBottom:14}}>Its share is divided equally between the flats and rooms inside that have tenants.</T>
+      {f.common?<><StartField label="Common area starting reading" value={f.commonStart} onChangeText={set('commonStart')} locked={A.hasReading('meter',C.commonOf(id))}/>{n.common?<ReplaceLink id={C.commonOf(id)}/>:null}</>:null}</>:null}
+    <SheetBtns ok="Save" onOk={save}/>
+    <Pair style={{marginTop:10}} a={<Btn kind="danger" title="Archive" onPress={archive}/>} b={<Btn kind="danger" title="Delete" onPress={del}/>}/></View>;
 }
 
 export function PlaceTree({pid}){
   const ctx=useApp(),p=C.prop(pid),nowK=C.thisMonth(),top=p.rooms.filter(r=>!C.parentOf(r)).sort((a,b)=>!!a.archived-!!b.archived);
   return <Card><T v="name" style={{fontSize:15}}>Floors, flats and rooms</T>
     <Row justify="flex-start" gap={18} style={{marginTop:10,marginBottom:10,flexWrap:'wrap'}}>{A.childKinds(pid,null).map(kd=><Link key={kd} title={'+ Add '+KIND[kd].toLowerCase()} onPress={()=>ctx.sheet(<AddNode pid={pid} parent={null} kind={kd}/>)}/>)}</Row>
-    {top.map(n=><NodeCard key={n.id} p={p} n={n} k={nowK} depth={0}/>)}</Card>;
+    {top.map(n=><NodeCard key={n.id} p={p} n={n} k={nowK}/>)}</Card>;
+}
+
+const OwnerSheet=({p})=>{const ctx=useApp();return <ListSheet title="Change owner" sub="The new owner gets this property from the open month on. Past months stay with the old owner."
+  items={C.activeOwners().filter(o=>o.id!==p.owner_id).map(o=>[o.id,o.name])} onPick={oid=>moveProp(ctx,p.id,oid,'Change owner')}/>;};
+function ListSheet({title,sub,items,onPick}){
+  const ctx=useApp();
+  return <View><H3 sub={sub}>{title}</H3>
+    {items.length?<Card flush>{items.map(([v,l])=><ListItem key={v} onPress={()=>onPick(v)}><T v="name">{l}</T></ListItem>)}</Card>:<Empty>No other owners. Add one in More, Owners.</Empty>}
+    <Btn kind="outline" title="Cancel" onPress={ctx.closeSheet}/></View>;
 }
 
 export function Property({params:pid,scrollRef,bottomInset}){
   const ctx=useApp(),p=C.prop(pid);if(!p)return null;
-  const k=C.K(),nowK=C.thisMonth();
-  const saved=msg=>{ctx.persist();ctx.refresh();ctx.toast(msg||'Saved');};
-  const archive=()=>{const c=A.archiveProp(pid);if(!c.ok)return ctx.toast(c.msg);
-    ctx.ask(`Archive ${p.name}?`,'It will be hidden from the monthly steps. History and reports are kept, and you can restore it later.','Archive property',()=>ctx.run(A.doArchiveProp(pid)));};
-  const single=p.type!=='Rooms',unit=C.liveRooms(p)[0]||p.rooms[0];
+  const k=C.K(),nowK=C.thisMonth(),single=p.type!=='Rooms',unit=C.liveRooms(p)[0]||p.rooms[0],meters=usesMeters(p.method);
   return <Page scrollRef={scrollRef} bottomInset={bottomInset}>
+    {p.archived?<Note>This property is archived. Tap Edit to restore.</Note>:null}
     <MonthBar/>
     <Card><T v="name" style={{fontSize:15}}>{C.MONTHS[C.cur.m]} status</T><KV s={C.propMonth(pid,k)}/>
       <View style={{marginTop:12}}>{C.tenantsIn(pid,k).map(t=><Line key={t.id} onPress={()=>ctx.go('tenant',t.id)} l={<T style={{fontSize:15}}>{t.name} <T v="small">{single?'':C.roomLabel(t.room_id)}</T></T>} r={<Badge b={C.badge(t.id,k)}/>}/>)}
         {!C.tenantsIn(pid,k).length?<T v="small">No tenants this month</T>:null}</View></Card>
-    <Card><T v="name" style={{fontSize:15,marginBottom:10}}>Settings</T>
-      <EditField label="Name" value={p.name} onSave={v=>{if(!v.trim())return;p.name=v.trim();saved();}}/>
-      <Select label="Owner" options={C.activeOwners().map(o=>[o.id,o.name])} value={p.owner_id} onChange={oid=>moveProp(ctx,pid,oid,'Change owner')}/>
-      <View style={{marginBottom:14}}><Lbl>Property type</Lbl><Seg options={TYPES} value={single?'Flat':'Rooms'} onChange={v=>ctx.run(A.setType(pid,v))}/></View>
-      <View style={{marginBottom:14}}><Lbl>How is electricity charged?</Lbl><Seg options={Object.entries(C.METHOD_SHORT)} value={p.method} onChange={m=>ctx.run(A.setMethod(pid,m))}/>
-        <T c="muted" style={{marginTop:8}}>{A.METHOD_HELP[p.method]}</T></View>
-      {p.method==='rate'?<EditField label={'Rate (\u20B9 per unit)'} keyboard="num" value={p.rate} onSave={v=>{p.rate=+v;saved('Rate saved. Applies to months you save from now.');}}/>:null}
-      {p.method!=='none'?<EditField label="Main meter starting reading" keyboard="num" value={p.mainStart} editable={!hasRead('main',pid)} onSave={v=>{p.mainStart=+v;saved();}}/>:null}
-      {!single&&usesMeters(p.method)?<CommonFields id={pid} node={p} run={r=>ctx.run(r)} saved={saved}/>:null}</Card>
+    <Card>
+      <Line l="Owner" lc="muted" r={<Row gap={12}><T style={{fontSize:15}}>{C.owner(p.owner_id)?.name}</T><Link title="Change" onPress={()=>ctx.sheet(<OwnerSheet p={p}/>)}/></Row>}/>
+      <Line l="Type" lc="muted" r={single?'Single unit':'Multiple units'}/>
+      <Line l="Electricity" lc="muted" r={C.METHOD_SHORT[p.method]}/>
+      {p.method==='rate'?<Line l="Rate per unit" lc="muted" r={'\u20B9'+p.rate}/>:null}
+      {p.method!=='none'?<Line l="Main meter start" lc="muted" r={str(p.mainStart||0)}/>:null}
+      {!single&&meters?<Line l="Common area meter" lc="muted" r={p.common?'Yes, from '+(p.commonStart||0):'No'}/>:null}
+      {!single&&meters&&p.common?<Link title="Common meter replaced?" onPress={()=>ctx.sheet(<ReplaceMeter rid={C.commonOf(pid)}/>)}/>:null}</Card>
     {single&&unit?<Card><Row><T v="name" style={{fontSize:15}}>Meter and tenant</T><Who rm={unit} k={nowK}/></Row>
-        {usesMeters(p.method)?<MeterStart id={unit.id} value={unit.start} onSave={v=>{unit.start=+v;saved();}}/>:null}
-        {C.occupants(unit.id,nowK).length?null:<View style={{marginTop:12}}><Link title="+ Move a tenant in" onPress={()=>ctx.sheet(<MoveIn pid={pid} rid={unit.id}/>)}/></View>}</Card>
+        {meters?<Line l="Sub-meter start" lc="muted" r={str(unit.start||0)}/>:null}
+        <Row justify="flex-start" gap={18} style={{marginTop:8,flexWrap:'wrap'}}>
+          {meters?<Link title="Meter replaced?" onPress={()=>ctx.sheet(<ReplaceMeter rid={unit.id}/>)}/>:null}
+          {C.occupants(unit.id,nowK).length?null:<Link title="+ Move a tenant in" onPress={()=>ctx.sheet(<MoveIn pid={pid} rid={unit.id}/>)}/>}</Row></Card>
       :<PlaceTree pid={pid}/>}
-    {p.archived?<Btn kind="outline" title="Restore property" onPress={()=>{p.archived=false;saved('Property restored');}}/>
-      :<><Btn kind="danger" title="Archive property" onPress={archive}/><T v="small" style={{textAlign:'center',marginTop:6}}>Hidden from monthly steps. History and reports are kept.</T></>}
-    {A.propHasHistory(pid)?null:<View style={{marginTop:14}}><Btn kind="danger" title="Delete property" onPress={()=>ctx.ask(`Delete ${p.name}?`,'It has never been used, so it will be removed completely.','Delete property',()=>ctx.run(A.deleteProp(pid)))}/></View>}
   </Page>;
+}
+
+export function PropertyEdit({params:pid,scrollRef,bottomInset}){
+  const ctx=useApp(),p=C.prop(pid),u=p&&p.type==='Flat'&&p.rooms[0];
+  const init=useState(()=>p&&{name:p.name,type:p.type==='Rooms'?'Rooms':'Flat',method:p.method,rate:str(p.rate),mainStart:str(p.mainStart||0),common:!!p.common,commonStart:str(p.commonStart||0),unitStart:u?str(u.start||0):null})[0];
+  const [f,setF]=useState(init),[err,setErr]=useState({});
+  if(!p)return null;
+  const set=k=>v=>{setF(x=>({...x,[k]:v}));setErr({});};
+  const dirty=Object.keys(init).some(k=>init[k]!==f[k]),multi=f.type==='Rooms',meters=usesMeters(f.method);
+  const save=()=>{const r=A.saveProperty(pid,{...f,common:multi&&meters&&f.common});if(!r.ok)return setErr({[r.field]:r.msg});ctx.run(r);};
+  const archive=()=>{const c=A.archiveProp(pid);if(!c.ok)return ctx.toast(c.msg);
+    ctx.ask(`Archive ${p.name}?`,'It will be hidden from the monthly steps. History and reports are kept, and you can restore it later.','Archive',()=>ctx.run(A.doArchiveProp(pid)));};
+  const del=()=>{if(A.propHasHistory(pid))return ctx.toast('This property has tenants, bills or expenses. Archive it instead.');
+    ctx.ask(`Delete ${p.name}?`,'It has never been used, so it will be removed completely.','Delete',()=>ctx.run(A.deleteProp(pid),{back:2}));};
+  return <EditPage dirty={dirty} onSave={save} scrollRef={scrollRef} bottomInset={bottomInset}>
+    <Field label="Property name" value={f.name} onChangeText={set('name')} error={err.name}/>
+    <View style={{marginBottom:14}}><Lbl>Property type</Lbl><Seg options={TYPES} value={f.type} onChange={set('type')}/>
+      {err.type?<T c="red" style={{fontSize:12,marginTop:4}}>{err.type}</T>:null}</View>
+    <View style={{marginBottom:6}}><Lbl>How is electricity charged?</Lbl><Seg options={Object.entries(C.METHOD_SHORT)} value={f.method} onChange={set('method')}/></View>
+    <T v="small" style={{marginBottom:14}}>{A.METHOD_HELP[f.method]}</T>
+    <Pair a={f.method==='rate'?<Field label={'Rate (\u20B9 per unit)'} keyboard="num" value={f.rate} onChangeText={set('rate')} error={err.rate}/>:null}
+      b={f.method!=='none'?<StartField label="Main meter start" value={f.mainStart} onChangeText={set('mainStart')} locked={A.hasReading('main',pid)}/>:null}/>
+    {multi&&meters?<View style={{marginBottom:14}}><Lbl>Common area sub-meter?</Lbl><Seg options={YESNO} value={f.common?'yes':'no'} onChange={v=>set('common')(v==='yes')}/>
+      <T v="small" style={{marginTop:6}}>Its share is divided equally between the floors (or flats and rooms directly under the property) that have tenants.</T></View>:null}
+    {multi&&meters&&f.common?<StartField label="Common area starting reading" value={f.commonStart} onChangeText={set('commonStart')} locked={A.hasReading('meter',C.commonOf(pid))}/>:null}
+    {!multi&&meters&&u&&f.unitStart!=null?<StartField label="Sub-meter starting reading" value={f.unitStart} onChangeText={set('unitStart')} locked={A.hasReading('meter',u.id)}/>:null}
+    <T v="small" style={{marginBottom:20}}>To change the owner, use Change on the property page.</T>
+    <Pair a={p.archived?<Btn kind="outline" title="Restore" onPress={()=>ctx.run(A.restoreProp(pid),{back:1})}/>:<Btn kind="danger" title="Archive" onPress={archive}/>}
+      b={<Btn kind="danger" title="Delete" onPress={del}/>}/>
+  </EditPage>;
 }
 function AddNode({pid,parent,kind}){
   const ctx=useApp(),name=KIND[kind].toLowerCase();

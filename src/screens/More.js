@@ -50,7 +50,11 @@ export function More({scrollRef,bottomInset}){
     s.backupDir=dir;s.lastAuto=null;setOpt('autoBackup',true);await autoBackupIfDue(ctx.persist,ctx.toast);ctx.refresh();ctx.toast('Automatic weekly backup is on');
   };
   return <Page scrollRef={scrollRef} bottomInset={bottomInset}>
-    <Section style={{marginTop:4}}>Backup</Section><Card flush>
+    <Card flush style={{marginTop:4}}>
+      <Item a="Owners" b="Balances, payments and statements" on={()=>ctx.go('owners')}/>
+      <Item a="Other expenses" b="Water, repairs, tax and more" on={()=>ctx.go('expenses')}/>
+      <Item a="Reports" b="Monthly and yearly totals" on={()=>ctx.go('reports')}/></Card>
+    <Section>Backup</Section><Card flush>
       <Item a="Back up now" b={s.lastBackup?'Last backup: '+C.dayMonYr(s.lastBackup):'No backup yet'} on={()=>backupNow(ctx)}/>
       <Item a="Restore from backup" b="Bring back all data from a backup file" on={()=>restoreFlow(ctx)}/>
       <Sw s={s} setOpt={setOpt} id="autoBackup" a="Automatic weekly backup" b={s.autoBackup&&s.lastAuto?'Last saved '+C.dayMonYr(s.lastAuto):'Saves a file to the folder you choose, once a week'} on={autoToggle}/>
@@ -62,7 +66,9 @@ export function More({scrollRef,bottomInset}){
       <Sw s={s} setOpt={setOpt} id="remindAgree" a="Reminder before an agreement ends" b="30 days before the end date, at 9 AM" on={v=>remindToggle('remindAgree',v)}/>
       <View style={{padding:16}}><T v="name">Rent when moving in or out mid-month</T><T v="small" style={{marginBottom:8}}>Default choice. You can still change it each time.</T>
         <Seg options={[['full','Full month'],['days','Only days stayed']]} value={s.prorate} onChange={v=>{setOpt('prorate',v);ctx.toast('Saved');}}/></View></Card>
-    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.0</T>
+    <Section>Display</Section><Card><T v="name" style={{marginBottom:8}}>Text size</T>
+      <Seg options={[['normal','Normal'],['large','Large']]} value={s.textSize||'normal'} onChange={v=>setOpt('textSize',v)}/></Card>
+    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.3.0</T>
   </Page>;
 }
 

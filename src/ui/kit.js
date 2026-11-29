@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, Pressable, TextInput, ScrollView, Switch as RNSwitch, StyleSheet } from 'react-native';
+import { View, Text, Pressable, TextInput, ScrollView, Switch as RNSwitch, StyleSheet, PanResponder } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { COL, TONE, BADGE } from './theme';
 import { useApp } from './ctx';
 import * as C from '../logic/core';
 
-export function T({v,c,style,children,...p}){return <Text style={[st.text,v&&st[v],c&&{color:TONE[c]||c},style]} {...p}>{children}</Text>;}
+// Text size setting: Large makes every font 15% bigger.
+export const fz=n=>C.S&&C.S.settings&&C.S.settings.textSize==='large'?Math.round(n*1.15):n;
+export function T({v,c,style,children,...p}){const f=StyleSheet.flatten([st.text,v&&st[v],c&&{color:TONE[c]||c},style]);return <Text style={[f,{fontSize:fz(f.fontSize||14)}]} {...p}>{children}</Text>;}
 export function Card({onPress,flush,hi,style,children}){
   const s=[st.card,flush&&{padding:0,overflow:'hidden'},hi&&{borderColor:COL.primary},style];
   return onPress?<Pressable onPress={onPress} style={({pressed})=>[s,pressed&&{borderColor:COL.primaryDark}]}>{children}</Pressable>:<View style={s}>{children}</View>;
@@ -16,11 +18,11 @@ const BTN={primary:[COL.primaryDark,'#fff'],green:[COL.green,'#fff'],wa:[COL.wa,
 export function Btn({title,onPress,kind='primary',sm,flex,disabled,style}){
   const [bg,fg]=BTN[kind];
   return <Pressable disabled={disabled} onPress={onPress} style={({pressed})=>[st.btn,sm&&{height:40,paddingHorizontal:14},{backgroundColor:bg},kind==='outline'&&{borderWidth:1,borderColor:COL.border},kind==='danger'&&{borderWidth:1,borderColor:COL.danger},flex!=null&&{flex},(disabled||pressed)&&{opacity:disabled?0.4:0.75},style]}>
-    <Text style={{color:fg,fontSize:sm?14:15,fontWeight:'600'}} numberOfLines={1}>{title}</Text></Pressable>;
+    <Text style={{color:fg,fontSize:fz(sm?14:15),fontWeight:'600'}} numberOfLines={1}>{title}</Text></Pressable>;
 }
 export const Gap=({h=10})=><View style={{height:h}}/>;
-export function Link({title,onPress,style,small}){return <Pressable onPress={onPress} hitSlop={8}><Text style={[{color:COL.primary,fontWeight:'600',fontSize:small?12:14},style]}>{title}</Text></Pressable>;}
-export function Badge({b}){const [bg,fg]=BADGE[b.kind];return <View style={[st.badge,{backgroundColor:bg}]}><Text style={{color:fg,fontSize:12,fontWeight:'600'}}>{b.text}</Text></View>;}
+export function Link({title,onPress,style,small}){return <Pressable onPress={onPress} hitSlop={8}><Text style={[{color:COL.primary,fontWeight:'600',fontSize:fz(small?12:14)},style]}>{title}</Text></Pressable>;}
+export function Badge({b}){const [bg,fg]=BADGE[b.kind];return <View style={[st.badge,{backgroundColor:bg}]}><Text style={{color:fg,fontSize:fz(12),fontWeight:'600'}}>{b.text}</Text></View>;}
 export function Tag({children,c}){return <View style={st.tag}><Text style={{fontSize:11,color:c?TONE[c]:COL.sec}}>{children}</Text></View>;}
 export function Section({children,style}){return <Text style={[st.section,style]}>{String(children).toUpperCase()}</Text>;}
 export function Line({l,r,total,onPress,rc,lc,children}){
@@ -34,17 +36,19 @@ export function Note({children}){return <View style={st.note}><Text style={{colo
 export function Empty({children}){return <View style={{padding:24,alignItems:'center'}}>{typeof children==='string'?<T c="muted" style={{textAlign:'center'}}>{children}</T>:children}</View>;}
 export function Preview({text}){return <View style={st.preview}><Text style={{color:COL.prevText,fontSize:13,lineHeight:21}}>{text}</Text></View>;}
 export function Divider(){return <View style={{height:1,backgroundColor:COL.border}}/>;}
-export function ListItem({onPress,children,right}){
-  return <Pressable onPress={onPress} style={({pressed})=>[st.listItem,pressed&&onPress&&{backgroundColor:COL.alt}]}><View style={{flex:1}}>{children}</View>{right!==undefined?right:onPress?<Chev/>:null}</Pressable>;
+export function ListItem({onPress,children,right,left}){
+  return <Pressable onPress={onPress} style={({pressed})=>[st.listItem,pressed&&onPress&&{backgroundColor:COL.alt}]}>{left||null}<View style={{flex:1}}>{children}</View>{right!==undefined?right:onPress?<Chev/>:null}</Pressable>;
 }
 
-export function Field({label,value,onChangeText,keyboard,placeholder,editable=true,err,multiline,style,onBlur,autoFocus}){
+export function Field({label,value,onChangeText,keyboard,placeholder,editable=true,err,error,multiline,style,onBlur,autoFocus,inputRef,returnKeyType,onSubmitEditing}){
   const kb=keyboard==='num'?'numeric':keyboard==='phone'?'phone-pad':'default';
   return <View style={[{marginBottom:14},style]}>
     {label?<T style={st.label}>{label}</T>:null}
     <TextInput value={value==null?'':String(value)} onChangeText={onChangeText} keyboardType={kb} placeholder={placeholder} placeholderTextColor={COL.muted}
-      editable={editable} multiline={multiline} onBlur={onBlur} autoFocus={autoFocus}
-      style={[st.input,multiline&&{height:180,textAlignVertical:'top',paddingTop:12},!editable&&{opacity:0.5},err&&{borderColor:COL.danger}]}/>
+      editable={editable} multiline={multiline} onBlur={onBlur} autoFocus={autoFocus} ref={inputRef} returnKeyType={returnKeyType}
+      onSubmitEditing={onSubmitEditing} blurOnSubmit={onSubmitEditing?false:undefined}
+      style={[st.input,{fontSize:fz(16)},multiline&&{height:180,textAlignVertical:'top',paddingTop:12},!editable&&{opacity:0.5},(err||error)&&{borderColor:COL.danger}]}/>
+    {error?<T c="red" style={{fontSize:12,marginTop:4}}>{error}</T>:null}
   </View>;
 }
 export function EditField({label,value,onSave,keyboard,style,editable}){
@@ -57,7 +61,7 @@ export function EditField({label,value,onSave,keyboard,style,editable}){
 }
 export function Seg({options,value,onChange}){
   return <View style={st.seg}>{options.map(([v,l])=><Pressable key={v} onPress={()=>onChange(v)} style={[st.segBtn,v===value&&{backgroundColor:COL.primaryDark}]}>
-    <Text style={{color:v===value?'#fff':COL.sec,fontWeight:'600',fontSize:13,textAlign:'center'}}>{l}</Text></Pressable>)}</View>;
+    <Text style={{color:v===value?'#fff':COL.sec,fontWeight:'600',fontSize:fz(13),textAlign:'center'}}>{l}</Text></Pressable>)}</View>;
 }
 export function Select({label,options,value,onChange,style}){
   const [open,setOpen]=useState(false),cur=options.find(o=>o[0]===value);
@@ -82,27 +86,41 @@ export function DateField({label,value,onChange,style}){
   return <View style={[{marginBottom:14},style]}>{label?<T style={st.label}>{label}</T>:null}
     <Pressable onPress={pick} style={[st.input,{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}]}><T>{value?C.dayMonYr(value):'Pick a date'}</T><Feather name="calendar" size={18} color={COL.sec}/></Pressable></View>;
 }
-export function MonthStep({value,onChange,big}){
+const swipe=step=>PanResponder.create({
+  onMoveShouldSetPanResponder:(e,g)=>Math.abs(g.dx)>20&&Math.abs(g.dy)<20,
+  onPanResponderRelease:(e,g)=>{if(g.dx>50)step(-1);else if(g.dx<-50)step(1);}});
+export function MonthStep({value,onChange,big,onPick}){
   const step=d=>onChange(d<0?C.prevKey(value):C.nextKey(value));
-  return <View style={[st.month,!big&&{marginBottom:0}]}>
-    <Pressable style={st.mbtn} onPress={()=>step(-1)} hitSlop={6}><Feather name="chevron-left" size={22} color={COL.text}/></Pressable>
-    <T style={{fontSize:big?18:16,fontWeight:'600',minWidth:150,textAlign:'center'}}>{C.monthLong(value)}</T>
-    <Pressable style={st.mbtn} onPress={()=>step(1)} hitSlop={6}><Feather name="chevron-right" size={22} color={COL.text}/></Pressable></View>;
+  const pan=useRef(null);pan.current=swipe(step);
+  return <View style={[st.month,!big&&{marginBottom:0}]} {...pan.current.panHandlers}>
+    <Pressable style={st.mbtn} onPress={()=>step(-1)} hitSlop={8}><Feather name="chevron-left" size={18} color={COL.text}/></Pressable>
+    <Pressable onPress={onPick} disabled={!onPick} hitSlop={6}><T style={{fontSize:15,fontWeight:'600',minWidth:140,textAlign:'center'}}>{C.monthLong(value)}{onPick?' \u25BE':''}</T></Pressable>
+    <Pressable style={st.mbtn} onPress={()=>step(1)} hitSlop={8}><Feather name="chevron-right" size={18} color={COL.text}/></Pressable></View>;
+}
+function MonthPicker({done}){
+  const [y,setY]=useState(C.cur.y);
+  return <View><H3>Pick a month</H3>
+    <View style={[st.month,{marginBottom:12}]}><Pressable style={st.mbtn} onPress={()=>setY(y-1)}><Feather name="chevron-left" size={18} color={COL.text}/></Pressable>
+      <T style={{fontSize:16,fontWeight:'700',minWidth:80,textAlign:'center'}}>{y}</T>
+      <Pressable style={st.mbtn} onPress={()=>setY(y+1)}><Feather name="chevron-right" size={18} color={COL.text}/></Pressable></View>
+    <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{C.MON.map((m,i)=>{const on=y===C.cur.y&&i===C.cur.m;
+      return <Pressable key={m} onPress={()=>done(y,i)} style={[st.mcell,on&&{backgroundColor:COL.primaryDark,borderColor:COL.primaryDark}]}><T style={{fontWeight:'600',color:on?'#fff':COL.text}}>{m}</T></Pressable>;})}</View></View>;
 }
 export function MonthBar(){
-  const {refresh}=useApp();
-  return <MonthStep big value={C.K()} onChange={k=>{const [y,m]=k.split('-').map(Number);C.cur.y=y;C.cur.m=m-1;refresh();}}/>;
+  const {refresh,sheet,closeSheet}=useApp();
+  const set=(y,m)=>{C.cur.y=y;C.cur.m=m;refresh();};
+  return <MonthStep big value={C.K()} onChange={k=>{const [y,m]=k.split('-').map(Number);set(y,m-1);}} onPick={()=>sheet(<MonthPicker done={(y,m)=>{closeSheet();set(y,m);}}/>)}/>;
 }
 export function YearBar(){
-  const {refresh}=useApp();
-  return <View style={st.month}><Pressable style={st.mbtn} onPress={()=>{C.cur.y--;refresh();}}><Feather name="chevron-left" size={22} color={COL.text}/></Pressable>
-    <T style={{fontSize:18,fontWeight:'600',minWidth:150,textAlign:'center'}}>{C.cur.y}</T>
-    <Pressable style={st.mbtn} onPress={()=>{C.cur.y++;refresh();}}><Feather name="chevron-right" size={22} color={COL.text}/></Pressable></View>;
+  const {refresh}=useApp(),pan=useRef(null);pan.current=swipe(d=>{C.cur.y+=d;refresh();});
+  return <View style={st.month} {...pan.current.panHandlers}><Pressable style={st.mbtn} onPress={()=>{C.cur.y--;refresh();}}><Feather name="chevron-left" size={18} color={COL.text}/></Pressable>
+    <T style={{fontSize:15,fontWeight:'600',minWidth:140,textAlign:'center'}}>{C.cur.y}</T>
+    <Pressable style={st.mbtn} onPress={()=>{C.cur.y++;refresh();}}><Feather name="chevron-right" size={18} color={COL.text}/></Pressable></View>;
 }
 export function KV({s}){
-  const box=(k,v,c)=><View style={st.kvBox} key={k}><T style={{fontSize:11,color:COL.sec}}>{k}</T><T c={c} style={{fontSize:15,fontWeight:'700',marginTop:2}}>{v}</T></View>;
-  return <View style={st.kv}>{[box('Rooms filled',`${s.filled} of ${s.rooms}`),box('Rent collected',C.fmt(s.collected),'green'),box('Pending',C.fmt(s.pending),s.pending?'red':null),
-    box('Electricity bill',s.saved?C.fmt(s.elec):'Not entered'),box('Expenses',C.fmt(s.exp)),box("Owner's share",C.fmt(s.share),'blue')]}</View>;
+  const box=(k,v,c)=><View style={st.kvBox} key={k}><T style={{fontSize:11,color:COL.sec}} numberOfLines={1}>{k}</T><T c={c} style={{fontSize:14,fontWeight:'700',marginTop:2}} numberOfLines={1}>{v}</T></View>;
+  return <View style={st.kv}>{[box('Filled',`${s.filled} of ${s.rooms}`),box('Collected',C.fmt(s.collected),'green'),box('Pending',C.fmt(s.pending),s.pending?'red':null),
+    box('Electricity',s.saved?C.fmt(s.elec):'Not entered'),box('Expenses',C.fmt(s.exp)),box("Owner's share",C.fmt(s.share),'blue')]}</View>;
 }
 const cell=x=>x!=null&&typeof x==='object'?x:{t:x==null?'':String(x)};
 export function Table({head,rows,foot,widths}){
@@ -117,7 +135,7 @@ export const tableText=(head,rows,foot)=>[head,...rows,...(foot?[foot]:[])].map(
 export const st=StyleSheet.create({
   text:{color:COL.text,fontSize:14},muted:{color:COL.sec,fontSize:13},small:{color:COL.muted,fontSize:12},big:{fontSize:26,fontWeight:'700'},
   name:{fontSize:16,fontWeight:'600'},amt:{fontSize:18,fontWeight:'700'},
-  card:{backgroundColor:COL.card,borderWidth:1,borderColor:COL.border,borderRadius:12,padding:16,marginBottom:12},
+  card:{backgroundColor:COL.card,borderWidth:1,borderColor:COL.border,borderRadius:12,padding:14,marginBottom:10},
   btn:{height:48,borderRadius:10,paddingHorizontal:18,alignItems:'center',justifyContent:'center'},
   badge:{paddingHorizontal:10,paddingVertical:4,borderRadius:12},
   tag:{paddingHorizontal:8,paddingVertical:2,borderRadius:10,backgroundColor:COL.alt,marginLeft:6,alignSelf:'center'},
@@ -135,20 +153,36 @@ export const st=StyleSheet.create({
   option:{paddingVertical:13,paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:COL.border},
   check:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:14,borderBottomWidth:1,borderBottomColor:COL.border},
   box:{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:COL.border,alignItems:'center',justifyContent:'center'},
-  month:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:12,marginBottom:16},
-  mbtn:{width:44,height:44,borderRadius:22,borderWidth:1,borderColor:COL.border,backgroundColor:COL.card,alignItems:'center',justifyContent:'center'},
-  kv:{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:12},kvBox:{backgroundColor:COL.alt,borderRadius:8,padding:10,width:'48.5%'},
+  month:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:10,marginBottom:10},
+  mcell:{width:'31%',paddingVertical:12,borderRadius:10,borderWidth:1,borderColor:COL.border,backgroundColor:COL.alt,alignItems:'center'},
+  avatar:{width:36,height:36,borderRadius:18,backgroundColor:COL.alt,borderWidth:1,borderColor:COL.border,alignItems:'center',justifyContent:'center'},
+  fab:{position:'absolute',right:16,width:56,height:56,borderRadius:28,backgroundColor:COL.primaryDark,alignItems:'center',justifyContent:'center',elevation:4},
+  mbtn:{width:34,height:34,borderRadius:17,borderWidth:1,borderColor:COL.border,backgroundColor:COL.card,alignItems:'center',justifyContent:'center'},
+  kv:{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:10},kvBox:{backgroundColor:COL.alt,borderRadius:8,paddingVertical:7,paddingHorizontal:8,width:'32.2%'},
   tr:{flexDirection:'row',borderBottomWidth:1,borderBottomColor:COL.border},
 });
 
-export function Page({scrollRef,bottom,bottomInset=0,children}){
+export function Page({scrollRef,bottom,bottomInset=0,fab,children}){
+  const pad=(bottom?96:32)+(fab?72:0)+bottomInset;
   return <View style={{flex:1}}>
-    <ScrollView ref={scrollRef} contentContainerStyle={{padding:16,paddingBottom:(bottom?96:32)+bottomInset}} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+    <ScrollView ref={scrollRef} contentContainerStyle={{padding:16,paddingTop:12,paddingBottom:pad}} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+    {fab?<Pressable onPress={fab} style={({pressed})=>[st.fab,{bottom:(bottom?84:16)+bottomInset},pressed&&{opacity:0.8}]} hitSlop={6}><Feather name="plus" size={28} color="#fff"/></Pressable>:null}
     {bottom?<View style={{position:'absolute',left:0,right:0,bottom:0,padding:12,paddingBottom:12+bottomInset,backgroundColor:COL.head,borderTopWidth:1,borderTopColor:COL.border}}>{bottom}</View>:null}
   </View>;
 }
 export const H3=({children,sub})=><View style={{marginBottom:16}}><T style={{fontSize:18,fontWeight:'700'}}>{children}</T>{sub?<T c="muted" style={{marginTop:6}}>{sub}</T>:null}</View>;
+// Two half-width slots in one row. An empty slot keeps the other at half width.
+export const Pair=({a,b,style})=><View style={[{flexDirection:'row',gap:10},style]}><View style={{flex:1}}>{a||null}</View><View style={{flex:1}}>{b||null}</View></View>;
 export function SheetBtns({ok,onOk,kind}){
   const {closeSheet}=useApp();
-  return <View style={{marginTop:4}}><Btn title={ok} kind={kind||'primary'} onPress={onOk}/><Gap/><Btn title="Cancel" kind="outline" onPress={closeSheet}/></View>;
+  return <Pair style={{marginTop:4}} a={<Btn title="Cancel" kind="outline" onPress={closeSheet}/>} b={<Btn title={ok} kind={kind||'primary'} onPress={onOk}/>}/>;
+}
+const initials=n=>(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+export const Avatar=({name,dim})=><View style={[st.avatar,dim&&{opacity:0.5}]}><T style={{fontSize:13,fontWeight:'700',color:COL.primary}}>{initials(name)}</T></View>;
+// Edit pages: nothing changes until Save. Leaving with changes asks first (see the guard in App.js).
+export function EditPage({dirty,onSave,scrollRef,bottomInset,children}){
+  const ctx=useApp();
+  useEffect(()=>{ctx.setGuard(dirty);},[dirty]);
+  useEffect(()=>()=>ctx.setGuard(false),[]);
+  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={<Pair a={<Btn title="Cancel" kind="outline" onPress={ctx.back}/>} b={<Btn title="Save" disabled={!dirty} onPress={onSave}/>}/>}>{children}</Page>;
 }

@@ -4,7 +4,7 @@ import * as C from '../logic/core';
 import * as A from '../logic/actions';
 import { useApp } from '../ui/ctx';
 import { COL } from '../ui/theme';
-import { T, Card, Row, Btn, Link, Tag, Line, Empty, Field, Seg, Select, DateField, MonthBar, Page, H3, SheetBtns } from '../ui/kit';
+import { T, Card, Row, Link, Tag, Line, Empty, Field, Seg, Select, DateField, MonthBar, Page, H3, SheetBtns, Pair } from '../ui/kit';
 
 let expFilter='all';
 const Lbl=({children})=><T style={{fontSize:13,color:COL.sec,marginBottom:6}}>{children}</T>;
@@ -15,7 +15,7 @@ export default function Expenses({scrollRef,bottomInset}){
   const byCat={};list.forEach(e=>byCat[e.cat]=(byCat[e.cat]||0)+e.amount);
   const add=()=>{if(!C.activeProps().length)return ctx.toast('Add a property first');ctx.sheet(<AddExpense pid={filter!=='all'?filter:C.activeProps()[0].id}/>);};
   const del=e=>ctx.ask(`Remove ${e.cat} ${C.fmt(e.amount)}?`,`${C.prop(e.pid).name}, ${C.dayMonYr(e.date)}${e.desc?' \u00B7 '+e.desc:''}. It will no longer be taken off the owner's share${e.cat==='Water bill'&&e.charge!=='none'?' or added to tenant bills':''}.`,'Remove expense',()=>ctx.run(A.delExpense(e.id)));
-  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={<Btn title="+ Add expense" onPress={add}/>}>
+  return <Page scrollRef={scrollRef} bottomInset={bottomInset} fab={add}>
     <MonthBar/>
     <Select options={[['all','All properties'],...C.S.properties.map(p=>[p.id,p.name])]} value={filter} onChange={v=>{expFilter=v;setFilter(v);}}/>
     <Card><Row><T c="muted">Total this month</T><T v="amt">{C.fmt(list.reduce((s,e)=>s+e.amount,0))}</T></Row>
@@ -41,8 +41,7 @@ function AddExpense({pid}){
     <Select label="Property" options={C.activeProps().map(p=>[p.id,p.name])} value={f.pid} onChange={set('pid')}/>
     <View style={{marginBottom:14}}><Lbl>Type</Lbl><Seg options={C.CATS.map(c=>[c,c.replace(' bill','')])} value={f.cat} onChange={set('cat')}/></View>
     <Field label="Short description (optional)" placeholder="e.g. Plumber, Half-yearly tax" value={f.desc} onChangeText={set('desc')}/>
-    <Row gap={10} align="flex-start"><Field style={{flex:1}} label="Amount" keyboard="num" value={f.amount} onChangeText={set('amount')}/>
-      <DateField style={{flex:1}} label="Date" value={f.date} onChange={set('date')}/></Row>
+    <Pair a={<Field label="Amount" keyboard="num" value={f.amount} onChangeText={set('amount')}/>} b={<DateField label="Date" value={f.date} onChange={set('date')}/>}/>
     {f.cat==='Water bill'?<View style={{marginBottom:14}}><Lbl>Add to tenant bills?</Lbl>
       <Seg options={[['none','No'],['equal','Split equally'],['single','One tenant']]} value={f.charge} onChange={set('charge')}/>
       {f.charge==='single'?<Select style={{marginTop:8,marginBottom:0}} options={ts.map(t=>[t.id,t.name])} value={single} onChange={set('single')}/>:null}
