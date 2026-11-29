@@ -36,7 +36,7 @@ const firstRoom=pid=>{const p=pid&&C.prop(pid);if(!p)return;const rs=C.liveRooms
 export function MoveIn({pid,rid,onDone,cancel=true}){
   const ctx=useApp(),ps=C.activeProps();
   const p0=pid||ps[0]?.id;
-  const [f,setF]=useState({name:'',phone:'',property_id:p0,room_id:rid||firstRoom(p0),rent:'',due_day:'5',rentAdvance:false,moveIn:C.TODAY_ISO,firstMode:C.S.settings.prorate,meter:'',deposit:'',depositWith:'me',agree:false,...agreeBlank});
+  const [f,setF]=useState({name:'',phone:'',property_id:p0,room_id:rid||firstRoom(p0),rent:'',due_day:'5',rentAdvance:false,moveIn:C.TODAY_ISO,firstMode:C.S.settings.prorate,meter:'',deposit:'',depositWith:'me',rentTo:'me',agree:false,...agreeBlank});
   const set=k=>v=>setF(x=>({...x,[k]:v}));
   if(!p0)return <View><H3>Move a tenant in</H3><T c="muted">Add a property first.</T></View>;
   const noRoom=!roomOptions(f.property_id).length;
@@ -49,6 +49,7 @@ export function MoveIn({pid,rid,onDone,cancel=true}){
     <Row gap={10} align="flex-start"><Field style={{flex:2}} label="Monthly rent" keyboard="num" value={f.rent} onChangeText={set('rent')}/>
       <Field style={{flex:1}} label="Due day" keyboard="num" value={f.due_day} onChangeText={v=>set('due_day')(v&&String(Math.min(28,Math.max(1,+v||1))))}/></Row>
     <Check plain checked={f.rentAdvance} onToggle={()=>set('rentAdvance')(!f.rentAdvance)} label="Rent paid in advance" sub="Paying on the due day covers the current month, not the previous one"/>
+    <View style={{marginBottom:14}}><Lbl>Rent is paid to</Lbl><Seg options={[['me','Me'],['owner','Owner']]} value={f.rentTo} onChange={set('rentTo')}/></View>
     <DateField label="Move-in date" value={f.moveIn} onChange={set('moveIn')}/>
     <View style={{marginBottom:14}}>{+f.rent?<RentChoice base={+f.rent} date={f.moveIn} isIn value={f.firstMode} onChange={set('firstMode')}/>:<T v="small">Enter the rent to see the first month's amount</T>}</View>
     {f.room_id&&C.meterOf(f.room_id)?<Field label="Meter reading on move-in day (optional)" keyboard="num" placeholder="Leave empty to use last month's reading" value={f.meter} onChangeText={set('meter')}/>:null}
@@ -126,6 +127,7 @@ export function Tenant({params:tid,scrollRef,bottomInset}){
       <Line l="Phone" lc="muted" r={t.phone?'+'+t.phone:'Not added'}/>
       <Line l="Due day" lc="muted" r={C.ordinal(t.due_day)+(nd?' \u00B7 next '+C.fromNow(nd):'')}/>
       <Line l="Rent paid in advance" lc="muted" r={t.rentAdvance?'Yes':'No'}/>
+      <Line l="Rent paid to" lc="muted" r={t.rentTo==='owner'?C.owner(C.prop(t.property_id).owner_id).name:'Me'}/>
       <Line l="Moved in" lc="muted" r={C.dayMonYr(t.moveIn)}/></Card>
     <AgreementCard t={t} gone={gone}/>
     <Card><Row><T v="name" style={{fontSize:15}}>Rent</T>{gone?null:<Link title="Change rent" onPress={()=>ctx.sheet(<ChangeRent tid={tid}/>)}/>}</Row>
@@ -156,7 +158,7 @@ export function Tenant({params:tid,scrollRef,bottomInset}){
 
 export function TenantEdit({params:tid,scrollRef,bottomInset}){
   const ctx=useApp(),t=C.tenant(tid);
-  const init=useState(()=>t&&{name:t.name,phone:t.phone?'+'+t.phone:'',due_day:String(t.due_day),rentAdvance:!!t.rentAdvance,room_id:t.room_id,depositWith:t.depositWith})[0];
+  const init=useState(()=>t&&{name:t.name,phone:t.phone?'+'+t.phone:'',due_day:String(t.due_day),rentAdvance:!!t.rentAdvance,room_id:t.room_id,depositWith:t.depositWith,rentTo:t.rentTo||'me'})[0];
   const [f,setF]=useState(init),[err,setErr]=useState({});
   if(!t)return null;
   const set=k=>v=>{setF(x=>({...x,[k]:v}));setErr({});};
@@ -171,6 +173,7 @@ export function TenantEdit({params:tid,scrollRef,bottomInset}){
     <Pair a={<Field label="Phone" keyboard="phone" value={f.phone} onChangeText={set('phone')} error={err.phone}/>}
       b={<Field label="Due day (1 to 28)" keyboard="num" value={f.due_day} onChangeText={set('due_day')} error={err.due_day}/>}/>
     <Check plain checked={f.rentAdvance} onToggle={()=>set('rentAdvance')(!f.rentAdvance)} label="Rent paid in advance" sub="Paying on the due day covers the current month"/>
+    <View style={{marginBottom:20}}><Lbl>Rent is paid to</Lbl><Seg options={[['me','Me'],['owner',C.first(o.name)]]} value={f.rentTo} onChange={set('rentTo')}/></View>
     {!gone&&C.prop(t.property_id).type==='Rooms'?<Select label="Flat or room" options={roomOptions(t.property_id)} value={f.room_id} onChange={set('room_id')}/>:null}
     {err.room_id?<T c="red" style={{fontSize:12,marginTop:-10,marginBottom:14}}>{err.room_id}</T>:null}
     {!t.depositReturn?<View style={{marginBottom:20}}><Lbl>Who holds the deposit?</Lbl><Seg options={[['me','Me'],['owner',C.first(o.name)]]} value={f.depositWith} onChange={set('depositWith')}/></View>:null}
@@ -196,13 +199,14 @@ function Agreement({tid}){
 }
 function Advance({tid,sign}){
   const ctx=useApp(),t=C.tenant(tid),r=C.baseRent(t,C.thisMonth()),left=C.advanceLeft(tid);
-  const [f,setF]=useState({amt:sign<0?String(left):'',date:C.TODAY_ISO,note:''});const set=k=>v=>setF(x=>({...x,[k]:v}));
+  const [f,setF]=useState({amt:sign<0?String(left):'',date:C.TODAY_ISO,note:'',to:'me'});const set=k=>v=>setF(x=>({...x,[k]:v}));
   return <View>{sign>0?<H3 sub="Money paid before the bill. It is used automatically for the next bills.">Advance from {C.first(t.name)}</H3>:<H3 sub={'Advance left: '+C.fmt(left)}>Return advance to {C.first(t.name)}</H3>}
     <Field label={sign>0?'Amount':'Amount returned'} keyboard="num" value={f.amt} onChangeText={set('amt')}/>
     {sign>0&&+f.amt?<T v="small" style={{marginTop:-6,marginBottom:12}}>About {(+f.amt/r).toFixed(1)} months of rent ({C.fmt(r)})</T>:null}
     <DateField label={sign>0?'Date received':'Date'} value={f.date} onChange={set('date')}/>
     <Field label="Note (optional)" placeholder={sign>0?'e.g. 3 months rent, Cash':''} value={f.note} onChangeText={set('note')}/>
-    <SheetBtns ok={sign>0?'Save advance':'Save'} kind={sign>0?'green':'primary'} onOk={()=>ctx.run(A.saveAdvance(tid,sign,f.amt,f.date,f.note))}/></View>;
+    {t.rentTo==='owner'?<View style={{marginBottom:14}}><Lbl>{sign>0?'Received by':'Returned by'}</Lbl><Seg options={[['me','Me'],['owner',C.first(C.owner(C.prop(t.property_id).owner_id).name)]]} value={f.to} onChange={set('to')}/></View>:null}
+    <SheetBtns ok={sign>0?'Save advance':'Save'} kind={sign>0?'green':'primary'} onOk={()=>ctx.run(A.saveAdvance(tid,sign,f.amt,f.date,f.note,t.rentTo==='owner'?f.to:'me'))}/></View>;
 }
 function ChangeRent({tid}){
   const ctx=useApp(),t=C.tenant(tid),nk=C.nextKey(C.thisMonth());

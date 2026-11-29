@@ -30,7 +30,7 @@ const EDIT_OF={owner:'ownerEdit',property:'propertyEdit',tenant:'tenantEdit'};
 const FOUND={owner:C.owner,property:C.prop,tenant:C.tenant};
 
 let booted=null;
-function boot(){if(booted)return booted;let s=null;try{initDb();s=loadState();}catch(e){s=null;}if(s)C.setS(s);booted={ready:!!s};return booted;}
+function boot(){if(booted)return booted;C.setNewMode('split');let s=null;try{initDb();s=loadState();}catch(e){s=null;}if(s)C.setS(s);booted={ready:!!s};return booted;}
 
 function Main(){
   const insets=useSafeAreaInsets();

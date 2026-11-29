@@ -30,33 +30,61 @@ export function propProblems(pid,k,d){
   if(!tenantsIn(pid,k).length&&!S().tenants.some(t=>t.property_id===pid&&inMonth(t,k)))probs.push('no tenants this month');
   return probs;
 }
-export const sentProps=k=>{const r=rec(k);return activeProps().filter(p=>C.billable(p)&&r.saved[p.id]&&tenantsIn(p.id,k).some(t=>r.sent[t.id]));};
+export const sentProps=k=>{const r=rec(k),sent=r.mode==='split'?r.sentE:r.sent;return activeProps().filter(p=>C.billable(p)&&r.saved[p.id]&&tenantsIn(p.id,k).some(t=>sent[t.id]));};
 export function saveReadings(k,draft){
   const r=rec(k),done=[],left=[],oldB={};
-  billedTenants(k).forEach(t=>oldB[t.id]=bill(t.id,k)?.total);
-  activeProps().filter(C.billable).forEach(p=>{
+  const split=r.mode==='split',sent=split?r.sentE:r.sent;
+  billedTenants(k).forEach(t=>oldB[t.id]=split?bill(t.id,k)?.elec:bill(t.id,k)?.total);
+  activeProps().filter(p=>C.billable(p)&&!r.skip[p.id]).forEach(p=>{
     const probs=propProblems(p.id,k,draft);
     if(probs.length){left.push(`${p.name} (${probs[0]})`);return;}
     readingPlan(p,k).forEach(rp=>{
       rp.meters.forEach(m=>{if(draft.meter[m.id]!=null)r.meter[m.id]=draft.meter[m.id];else delete r.meter[m.id];});
       ['main','bill'].forEach(f=>{if(draft[f][rp.id]!=null)r[f][rp.id]=draft[f][rp.id];else delete r[f][rp.id];});
     });
-    r.saved[p.id]=true;r.savedOn[p.id]=today();freeze(p.id,k);done.push(p.name);
+    if(r.saved[p.id]!==true)r.savedOn[p.id]=today();r.saved[p.id]=true;freeze(p.id,k);done.push(p.name);
   });
-  let changed=0;billedTenants(k).forEach(t=>{if(r.sent[t.id]&&bill(t.id,k)?.total!==oldB[t.id]){delete r.sent[t.id];changed++;}});
+  let changed=0;billedTenants(k).forEach(t=>{const now=split?bill(t.id,k)?.elec:bill(t.id,k)?.total;if(sent[t.id]&&now!==oldB[t.id]){delete sent[t.id];changed++;}});
   if(!done.length)return fail(left[0]?'Not saved: '+left[0]:'Nothing to save');
   if(changed)return ok(`Saved. ${changed} bill${changed>1?'s':''} changed. Send the updated bill${changed>1?'s':''} again.`,null,{back:true});
   return ok(left.length?`Saved ${done.join(', ')}. Still needed: ${left.join('; ')}`:'Readings saved. Bills are ready to send.',null,{back:true});
 }
 export {elecShares};
 
-export function markSent(tid,k){
-  const r=rec(k),was=r.sent[tid];r.sent[tid]=true;
-  return ok(was?null:`Bill sent to ${first(tenant(tid).name)}`,was?null:()=>{delete r.sent[tid];});
+// part: 'rent' or 'elec' in split months; none means the whole bill.
+const partsOf=(tid,k,part)=>{const b=bill(tid,k);return !b.split?[]:part?[part]:['rent',...(b.ready&&b.elec?['elec']:[])];};
+const FIELD={rent:['paid','sent'],elec:['paidE','sentE']};
+const snap=(r,tid)=>{const was={};['paid','paidE','sent','sentE'].forEach(f=>{was[f]=r[f][tid];});return ()=>{Object.keys(was).forEach(f=>{if(was[f]===undefined)delete r[f][tid];else r[f][tid]=was[f];});};};
+export function markSent(tid,k,part){
+  const r=rec(k),ps=partsOf(tid,k,part),fs=ps.length?ps.map(p=>FIELD[p][1]):['sent'],was=fs.every(f=>r[f][tid]),undo=snap(r,tid);
+  fs.forEach(f=>{r[f][tid]=true;});
+  return ok(was?null:`Bill sent to ${first(tenant(tid).name)}`,was?null:undo);
 }
-export function markPaid(tid,k){
-  const r=rec(k),before=r.paid[tid];r.paid[tid]={full:true,cash:bill(tid,k).total-acctMonth(tid,k).applied,date:today()};
-  return ok(`${first(tenant(tid).name)} marked as paid`,()=>{if(before)r.paid[tid]=before;else delete r.paid[tid];});
+export function markPaid(tid,k,part){
+  const r=rec(k),t=tenant(tid),undo=snap(r,tid),ps=partsOf(tid,k,part);
+  if(!ps.length)r.paid[tid]={full:true,cash:bill(tid,k).total-acctMonth(tid,k).applied,date:today()};
+  else ps.forEach(n=>{const x=acctMonth(tid,k).parts[n];if(x.left<=0)return;r[FIELD[n][0]][tid]={cash:x.due-x.applied,date:today(),...(n==='rent'&&t.rentTo==='owner'?{to:'owner'}:{})};});
+  return ok(`${first(t.name)} marked as paid`,undo);
+}
+export function savePaySplit(tid,k,amt){
+  const r=rec(k),t=tenant(tid),undo=snap(r,tid);
+  [['rent',amt.rent],['elec',amt.elec]].forEach(([n,v])=>{const f=FIELD[n][0],c=+v||0;
+    if(!c)delete r[f][tid];else r[f][tid]={cash:c,date:r[f][tid]?.date||today(),...(n==='rent'&&t.rentTo==='owner'?{to:'owner'}:{})};});
+  return ok('Payment saved',undo);
+}
+export function skipReadings(pid,k,on){
+  const r=rec(k);if(on&&r.saved[pid])return fail('Readings are already saved for this month');
+  if(on)r.skip[pid]=true;else delete r.skip[pid];
+  return ok(on?`Readings skipped for ${C.monthLong(k)}. Next month's readings will cover both months.`:'Skip removed',()=>{if(on)delete r.skip[pid];else r.skip[pid]=true;});
+}
+export function setElecBy(pid,k,who){
+  const r=rec(k),was=r.elecBy[pid];if(who==='owner')r.elecBy[pid]='owner';else delete r.elecBy[pid];
+  return ok(who==='owner'?'Saved. The owner paid this electricity bill.':'Saved. You paid this electricity bill.',()=>{if(was)r.elecBy[pid]=was;else delete r.elecBy[pid];});
+}
+export function saveMe(f){
+  const ph=phoneIn(f.phone);if(ph===null)return bad(PHONE_ERR,'phone');
+  const s=S().settings,was=s.me;s.me={name:(f.name||'').trim(),phone:ph,upi:(f.upi||'').trim()};
+  return ok('Your details are saved',()=>{s.me=was;});
 }
 export const ITEM={rent:'Rent',elec:'Electricity',water:'Water'};
 export function savePart(tid,k,items,extra){
@@ -67,8 +95,8 @@ export function savePart(tid,k,items,extra){
   return ok('Payment saved',()=>{if(before)r.paid[tid]=before;else delete r.paid[tid];});
 }
 export function unpay(tid,k){
-  const r=rec(k),before=r.paid[tid];delete r.paid[tid];
-  return ok(`${first(tenant(tid).name)} marked as not paid`,()=>{r.paid[tid]=before;});
+  const r=rec(k),undo=snap(r,tid);delete r.paid[tid];delete r.paidE[tid];
+  return ok(`${first(tenant(tid).name)} marked as not paid`,undo);
 }
 export function markReminded(tid,k){const r=rec(k);r.reminded=r.reminded||{};r.reminded[tid]=today();return ok(`Reminder opened for ${first(tenant(tid).name)}`);}
 
@@ -212,13 +240,13 @@ export function saveMoveIn(f){
   if(!n||!rent||!d)return fail('Enter name, rent and move-in date');
   if(!placeOk(f.property_id,f.room_id))return fail('Pick a flat or room');
   const ph=phoneIn(f.phone);if(ph===null)return fail(PHONE_ERR);
-  const t={id:uid('T'),name:n,phone:ph,property_id:f.property_id,room_id:f.room_id,rents:[{from:d.slice(0,7),amount:rent}],due_day:+f.due_day||5,deposit:+f.deposit||0,depositWith:f.depositWith,moveIn:d,moveOut:null,rentAdvance:!!f.rentAdvance,firstMode:f.firstMode};
+  const t={id:uid('T'),name:n,phone:ph,property_id:f.property_id,room_id:f.room_id,rents:[{from:d.slice(0,7),amount:rent}],due_day:+f.due_day||5,deposit:+f.deposit||0,depositWith:f.depositWith,...(f.rentTo==='owner'?{rentTo:'owner'}:{}),moveIn:d,moveOut:null,rentAdvance:!!f.rentAdvance,firstMode:f.firstMode};
   if(f.agree){const a=agreementDates(f);if(!a.ok)return a;t.agreement={start:a.start,end:a.end};}
   const mid=meterOf(t.room_id),p=prop(t.property_id),covered=mid?subtreeIds(p,mid):[];
   if(mid&&f.meter!==''&&f.meter!=null&&!covered.some(rid=>occupants(rid,d.slice(0,7)).length))S().meterStarts[mid+'|'+d.slice(0,7)]=+f.meter;
   S().tenants.push(t);return ok(`${n} moved in`,()=>{C.S.tenants=C.S.tenants.filter(x=>x!==t);},{id:t.id});
 }
-export const canDeleteTenant=tid=>!Object.values(S().months).some(r=>(r.bills||{})[tid]||(r.paid||{})[tid]||(r.sent||{})[tid])&&!(tenant(tid).advances||[]).length;
+export const canDeleteTenant=tid=>!Object.values(S().months).some(r=>['bills','paid','sent','paidE','sentE'].some(f=>(r[f]||{})[tid]))&&!(tenant(tid).advances||[]).length;
 const placeOk=(pid,rid)=>{const p=prop(pid);return !!p&&C.liveRooms(p).some(r=>r.id===rid);};
 // End date from either a typed end date or a duration in months (end = day before the same date n months later).
 export function agreementDates({agStart,agMode,agEnd,agMonths,moveIn}){
@@ -245,10 +273,10 @@ export function deleteTenant(tid){
   const i=S().tenants.findIndex(t=>t.id===tid),t=S().tenants[i];S().tenants.splice(i,1);
   return ok(`${t.name} deleted`,()=>{C.S.tenants.splice(i,0,t);},{back:true});
 }
-export function saveAdvance(tid,sign,amount,date,note){
+export function saveAdvance(tid,sign,amount,date,note,to){
   const t=tenant(tid),a=+amount;if(!(a>0))return fail('Enter the amount');
   if(sign<0&&a>advanceLeft(tid))return fail(`Only ${fmt(advanceLeft(tid))} advance is left`);
-  const e={id:uid('A'),date:date||today(),amount:sign*a,note:(note||'').trim(),kind:sign>0?'advance':'refund'};
+  const e={id:uid('A'),date:date||today(),amount:sign*a,note:(note||'').trim(),kind:sign>0?'advance':'refund',...(to==='owner'?{to:'owner'}:{})};
   t.advances=(t.advances||[]).concat(e);
   return ok(sign>0?`Advance ${fmt(a)} saved`:`${fmt(a)} returned`,()=>{t.advances=t.advances.filter(x=>x!==e);});
 }
@@ -311,7 +339,7 @@ export function saveTenant(tid,f){
   const ph=phoneIn(f.phone);if(ph===null)return bad(PHONE_ERR,'phone');
   const due=+f.due_day;if(!(Number.isInteger(due)&&due>=1&&due<=28))return bad('Due day must be from 1 to 28','due_day');
   const moved=f.room_id&&f.room_id!==t.room_id;if(moved&&!placeOk(t.property_id,f.room_id))return bad('Pick a flat or room','room_id');
-  const undo=keep(t);Object.assign(t,{name:n,phone:ph,due_day:due,rentAdvance:!!f.rentAdvance});
+  const undo=keep(t);Object.assign(t,{name:n,phone:ph,due_day:due,rentAdvance:!!f.rentAdvance});if(f.rentTo==='owner')t.rentTo='owner';else delete t.rentTo;
   if(moved)t.room_id=f.room_id;if(f.depositWith&&!t.depositReturn)t.depositWith=f.depositWith;
   return ok(moved?`Saved. ${C.roomLabel(t.room_id)} applies to months you save from now.`:'Saved',undo,{back:true});
 }
@@ -347,6 +375,6 @@ export function saveNode(id,f){
 export const isBackup=d=>!!(d&&d.months&&d.tenants&&d.owners&&d.properties);
 export function emptyState(){
   return {owners:[],properties:[],tenants:[],expenses:[],payouts:[],meterStarts:{},
-    settings:{template:C.DEFAULT_TEMPLATE,reminder:C.DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full',textSize:'normal'},months:{}};
+    settings:{template:C.DEFAULT_TEMPLATE,reminder:C.DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full',textSize:'normal',together:false,me:{name:'',phone:'',upi:''}},months:{}};
 }
 export {baseRent,nextKey,dayMonYr};

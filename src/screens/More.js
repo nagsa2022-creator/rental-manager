@@ -4,7 +4,7 @@ import * as C from '../logic/core';
 import * as A from '../logic/actions';
 import { useApp } from '../ui/ctx';
 import { COL } from '../ui/theme';
-import { T, Card, Btn, Section, Seg, Toggle, Preview, ListItem, Page, Gap, st } from '../ui/kit';
+import { T, Card, Btn, Section, Seg, Toggle, Preview, ListItem, Page, Gap, st, Field, H3, SheetBtns } from '../ui/kit';
 import { upgradeData } from '../storage';
 import { shareText, csv, pickBackupFile, chooseBackupFolder, writeToFolder, askNotificationPermission } from '../platform';
 
@@ -38,6 +38,14 @@ function exportAll(ctx){
 }
 
 function Sw({s,setOpt,id,a,b,on}){return <ListItem right={<Toggle value={s[id]} onChange={on||(v=>setOpt(id,v))}/>}><T v="name">{a}</T><T v="small">{b}</T></ListItem>;}
+function MyDetails(){
+  const ctx=useApp(),m=C.S.settings.me||{};const [f,setF]=useState({name:m.name||'',phone:m.phone||'',upi:m.upi||''});const set=k=>v=>setF(x=>({...x,[k]:v}));
+  return <View><H3 sub="Shown on bills when tenants pay you">My details</H3>
+    <Field label="Name" value={f.name} onChangeText={set('name')}/>
+    <Field label="Phone" keyboard="phone" placeholder="98765 43210" value={f.phone} onChangeText={set('phone')}/>
+    <Field label="UPI ID" placeholder="name@bank" value={f.upi} onChangeText={set('upi')}/>
+    <SheetBtns ok="Save" onOk={()=>ctx.run(A.saveMe(f))}/></View>;
+}
 function Item({a,b,on}){return <ListItem onPress={on}><T v="name">{a}</T><T v="small">{b}</T></ListItem>;}
 export function More({scrollRef,bottomInset}){
   const ctx=useApp(),s=C.S.settings;
@@ -53,7 +61,8 @@ export function More({scrollRef,bottomInset}){
     <Card flush style={{marginTop:4}}>
       <Item a="Owners" b="Balances, payments and statements" on={()=>ctx.go('owners')}/>
       <Item a="Other expenses" b="Water, repairs, tax and more" on={()=>ctx.go('expenses')}/>
-      <Item a="Reports" b="Monthly and yearly totals" on={()=>ctx.go('reports')}/></Card>
+      <Item a="Reports" b="Monthly and yearly totals" on={()=>ctx.go('reports')}/>
+      <Item a="My details" b={s.me&&s.me.upi?(s.me.name||'You')+' \u00B7 '+s.me.upi:'Add your UPI ID so tenants can pay you'} on={()=>ctx.sheet(<MyDetails/>)}/></Card>
     <Section>Backup</Section><Card flush>
       <Item a="Back up now" b={s.lastBackup?'Last backup: '+C.dayMonYr(s.lastBackup):'No backup yet'} on={()=>backupNow(ctx)}/>
       <Item a="Restore from backup" b="Bring back all data from a backup file" on={()=>restoreFlow(ctx)}/>
@@ -61,6 +70,7 @@ export function More({scrollRef,bottomInset}){
       <Item a="Export to Excel" b="All bills, payments, expenses and payouts" on={()=>exportAll(ctx)}/></Card>
     <Section>Bills and reminders</Section><Card flush>
       <Item a="Bill and reminder messages" b="What tenants see on WhatsApp" on={()=>ctx.go('template')}/>
+      <Sw s={s} setOpt={setOpt} id="together" a="Send rent and electricity together" b={s.together?'One bill with both':'Rent bill on the 1st, electricity bill after readings'}/>
       <Sw s={s} setOpt={setOpt} id="remindDue" a="Reminder on the due day" b={'"Rent due today: 3 tenants" at 9 AM'} on={v=>remindToggle('remindDue',v)}/>
       <Sw s={s} setOpt={setOpt} id="remind7" a="Reminder 7 days after" b={'"Deepak Rao still has not paid" at 9 AM'} on={v=>remindToggle('remind7',v)}/>
       <Sw s={s} setOpt={setOpt} id="remindAgree" a="Reminder before an agreement ends" b="30 days before the end date, at 9 AM" on={v=>remindToggle('remindAgree',v)}/>
@@ -68,7 +78,7 @@ export function More({scrollRef,bottomInset}){
         <Seg options={[['full','Full month'],['days','Only days stayed']]} value={s.prorate} onChange={v=>{setOpt('prorate',v);ctx.toast('Saved');}}/></View></Card>
     <Section>Display</Section><Card><T v="name" style={{marginBottom:8}}>Text size</T>
       <Seg options={[['normal','Normal'],['large','Large']]} value={s.textSize||'normal'} onChange={v=>setOpt('textSize',v)}/></Card>
-    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.3.0</T>
+    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.4.0</T>
   </Page>;
 }
 

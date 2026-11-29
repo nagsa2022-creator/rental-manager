@@ -5,8 +5,9 @@ import * as C from '../logic/core';
 import * as A from '../logic/actions';
 import { useApp } from '../ui/ctx';
 import { COL } from '../ui/theme';
-import { T, Card, Row, Btn, Link, Badge, Tag, Section, Line, Note, Empty, Preview, Field, Check, MonthBar, Page, H3, SheetBtns, Gap, ListItem, Chev, Pair } from '../ui/kit';
-import { openWhatsApp } from '../platform';
+import { T, Card, Row, Btn, Link, Badge, Tag, Section, Line, Note, Empty, Preview, Field, Check, MonthBar, Page, H3, SheetBtns, Gap, ListItem, Chev, Pair, Seg } from '../ui/kit';
+import { openWhatsApp, shareQr } from '../platform';
+import { qrPng, upiLink } from '../logic/qr';
 import { remind } from './Home';
 
 const num=v=>v===''||!Number.isFinite(+v)?undefined:+v;
@@ -63,30 +64,36 @@ function UtilityMonth({scrollRef,bottomInset}){
   const props=C.activeProps(),[open,setOpen]=useState({}),refs=useRef({});
   const [start]=useState(()=>JSON.stringify(d));const changed=JSON.stringify(d)!==start;
   const plans=Object.fromEntries(props.filter(C.billable).map(p=>[p.id,C.readingPlan(p,k).filter(rp=>rp.method!=='none')]));
-  const needOf=pid=>(plans[pid]||[]).flatMap(rp=>[...(rp.needMain?[['main',rp.id]]:[]),...rp.meters.filter(m=>m.occ).map(m=>['meter',m.id])]);
+  const needOf=pid=>r.skip[pid]?[]:(plans[pid]||[]).flatMap(rp=>[...(rp.needMain?[['main',rp.id]]:[]),...rp.meters.filter(m=>m.occ).map(m=>['meter',m.id])]);
   const need=props.flatMap(p=>needOf(p.id)),filledOf=list=>list.filter(([f,id])=>d[f][id]!=null).length;
   const shown=p=>!r.saved[p.id]||open[p.id];
   // Keyboard "Next" jumps to the next empty box, in screen order.
-  const order=props.filter(p=>plans[p.id]&&shown(p)).flatMap(p=>plans[p.id].flatMap(rp=>['main|'+rp.id,'bill|'+rp.id,...rp.meters.map(m=>'meter|'+m.id)]));
+  const order=props.filter(p=>plans[p.id]&&shown(p)&&!r.skip[p.id]).flatMap(p=>plans[p.id].flatMap(rp=>['main|'+rp.id,'bill|'+rp.id,...rp.meters.map(m=>'meter|'+m.id)]));
   const next=key=>{const i=order.indexOf(key),to=order.slice(i+1).find(x=>{const [f,id]=x.split('|');return d[f][id]==null&&refs.current[x];});
     if(to)refs.current[to].focus();else Keyboard.dismiss();};
   const nav=key=>({inputRef:el=>{refs.current[key]=el;},returnKeyType:'next',onSubmitEditing:()=>next(key)});
   const label='Save readings'+(need.length?` \u00B7 ${filledOf(need)} of ${need.length} filled`:'');
-  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={props.some(C.billable)?<Btn title={label} disabled={!changed&&props.every(p=>!C.billable(p)||r.saved[p.id])} onPress={()=>save()}/>:null}>
+  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={props.some(C.billable)?<Btn title={label} disabled={!changed&&props.every(p=>!C.billable(p)||r.saved[p.id]||r.skip[p.id])} onPress={()=>save()}/>:null}>
     <MonthBar/>
     <T c="muted" style={{marginHorizontal:4,marginBottom:12}}>Type the new readings. Water bills go in <T c="blue" onPress={()=>ctx.go('expenses')}>Other expenses</T>.</T>
     {!props.length?<Empty>No properties yet. Add one under Properties.</Empty>:null}
     {props.map(p=>{
       const off=!C.billable(p),saved=r.saved[p.id];
       if(off)return <Card key={p.id}><Row><T v="name" style={{flex:1}}>{p.name}</T><Badge b={{text:'No bill',kind:'grey'}}/></Row><T v="small" style={{marginTop:4}}>Rent bills are made automatically.</T></Card>;
+      if(r.skip[p.id])return <Card key={p.id}><Row><T v="name" style={{flex:1}}>{p.name}</T><Badge b={{text:'Skipped',kind:'grey'}}/></Row>
+        <T v="small" style={{marginTop:4,marginBottom:8}}>No electricity bill this month. Next month's readings will cover both months.</T>
+        <Link title="Undo skip" onPress={()=>ctx.run(A.skipReadings(p.id,k,false),{close:false})}/></Card>;
       const sh=C.elecShares(p.id,k,d),ts=C.tenantsIn(p.id,k),nd=needOf(p.id),charged=ts.reduce((s,t)=>s+(sh.out[t.id]||0),0);
       if(!shown(p))return <Card key={p.id} onPress={()=>setOpen(o=>({...o,[p.id]:true}))}><Row gap={10}><T v="name" style={{flex:1}} numberOfLines={1}>{p.name}</T>
         <Badge b={{text:'Saved',kind:'paid'}}/><T style={{fontWeight:'700'}} c="orange">{C.fmt(charged)}</T><Feather name="chevron-down" size={18} color={COL.muted}/></Row></Card>;
       return <Card key={p.id}><Pressable onPress={saved?()=>setOpen(o=>({...o,[p.id]:false})):undefined}><Row><View style={{flex:1}}><T v="name">{p.name}</T>
           <T v="small">{C.METHODS[p.method]}{p.method==='rate'?' ('+C.rate(p.rate)+')':''}{nd.length?` \u00B7 ${filledOf(nd)} of ${nd.length} readings entered`:''}</T></View>
         <Badge b={saved?{text:'Saved',kind:'paid'}:{text:'Not saved',kind:'due'}}/>{saved?<Feather name="chevron-up" size={18} color={COL.muted} style={{marginLeft:6}}/>:null}</Row></Pressable>
-        {saved&&ts.some(t=>r.sent[t.id])?<View style={{marginTop:10}}><Note>Bills already sent. If you change these readings, send the updated bills again.</Note></View>:null}
-        {C.readingPlan(p,k).map(rp=><RootCard key={rp.id} p={p} rp={rp} k={k} d={d} set={set} sh={sh} nav={nav}/>)}</Card>;
+        {saved&&ts.some(t=>(r.mode==='split'?r.sentE:r.sent)[t.id])?<View style={{marginTop:10}}><Note>Bills already sent. If you change these readings, send the updated bills again.</Note></View>:null}
+        {C.readingPlan(p,k).map(rp=><RootCard key={rp.id} p={p} rp={rp} k={k} d={d} set={set} sh={sh} nav={nav}/>)}
+        {!saved&&r.mode==='split'?<View style={{marginTop:12}}><Link title="Can't take readings this month? Skip" onPress={()=>ctx.ask(`Skip readings for ${p.name}?`,'No electricity bill this month. Rent bills still go out. Next month\'s readings will cover both months.','Skip this month',()=>ctx.run(A.skipReadings(p.id,k,true),{close:true}),'primary')}/></View>:null}
+        {saved?<View style={{marginTop:14}}><T v="small" style={{marginBottom:6}}>Electricity bill paid to the board by</T>
+          <Seg options={[['me','Me'],['owner','Owner']]} value={r.elecBy[p.id]==='owner'?'owner':'me'} onChange={v=>ctx.run(A.setElecBy(p.id,k,v),{close:false})}/></View>:null}</Card>;
     })}
     {props.some(C.billable)?<Section>Electricity history</Section>:null}
     {props.filter(C.billable).map(p=>{const ms=Object.keys(C.S.months).sort().reverse().filter(m=>C.peek(m).saved[p.id]);
@@ -110,42 +117,63 @@ function ElecDetail({pid,m}){
     <Btn kind="outline" title="Close" onPress={ctx.closeSheet} style={{marginTop:16}}/></View>;
 }
 
+const PART={rent:'Rent',elec:'Electricity'};
+function qrList(t,k,pt){
+  const b=C.bill(t.id,k),ru=C.rentPayee(t),eu=C.elecPayee(t);
+  if(b.split&&!pt&&b.elec&&ru.upi!==eu.upi)return [['rent','Rent QR'],['elec','Electricity QR']];
+  return [[pt,'Send QR']];
+}
+function sendQr(ctx,t,k,pt){
+  const x=C.partOf(t.id,k,pt),left=x.due-x.paid,payee=pt==='elec'?C.elecPayee(t):C.rentPayee(t);
+  if(!payee.upi)return ctx.toast('Add a UPI ID first (More, My details, or the owner page)');
+  if(Math.round(left)<1)return ctx.toast('Nothing left to pay');
+  const what=C.monthName(k)+' '+(pt==='elec'?'electricity':pt==='rent'?'rent':'bill');
+  shareQr(`${C.first(t.name)} ${what} QR`,qrPng(upiLink(payee.upi,payee.name,left,what))).catch(()=>ctx.toast('Could not share the QR code'));
+}
 export function Bills({scrollRef,bottomInset}){
-  const ctx=useApp(),k=C.K(),r=C.rec(k);
+  const ctx=useApp(),k=C.K(),r=C.rec(k),split=r.mode==='split',together=!split||!!C.S.settings.together;
   const [open,setOpen]=useState({});
-  const ready=C.billedTenants(k).filter(t=>C.bill(t.id,k));
-  const missing=C.activeProps().filter(p=>!r.saved[p.id]);
-  const send=tid=>{openWhatsApp(C.tenant(tid).phone,C.waMessage(tid,k));ctx.run(A.markSent(tid,k),{close:false});};
-  const unsent=ready.filter(t=>!r.sent[t.id]);
-  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={unsent.length>1?<Btn kind="wa" title={`Send all ${unsent.length} bills`} onPress={()=>ctx.sheet(<SendAll k={k}/>)}/>:null}>
+  const ts=C.billedTenants(k).filter(t=>C.bill(t.id,k));
+  const items=together?ts.map(t=>[t,null]):[...ts.map(t=>[t,'rent']),...ts.filter(t=>C.bill(t.id,k).elec).map(t=>[t,'elec'])];
+  const isSent=(t,pt)=>pt==='elec'?r.sentE[t.id]:pt==='rent'||!split?r.sent[t.id]:r.sent[t.id]&&(!C.bill(t.id,k).elec||r.sentE[t.id]);
+  const unsent=items.filter(([t,pt])=>!isSent(t,pt));
+  const missing=C.activeProps().filter(p=>(split?C.billable(p):true)&&!r.saved[p.id]&&!r.skip[p.id]);
+  const send=(t,pt)=>{openWhatsApp(t.phone,C.waMessage(t.id,k,pt));ctx.run(A.markSent(t.id,k,pt),{close:false});};
+  const card=([t,pt])=>{const b=C.bill(t.id,k),x=C.partOf(t.id,k,pt),key=t.id+(pt||''),sent=isSent(t,pt),left=x.due-x.paid;
+    return <Card key={key}>
+      <Row><View style={{flex:1}}><Row justify="flex-start"><T v="name">{t.name}</T><AdvTag t={t}/></Row><T v="small">{C.place(t)}</T></View><T v="amt">{C.fmt(x.due)}</T></Row>
+      <T v="small" style={{marginTop:6}}>{pt==='elec'?`Electricity \u00B7 ${b.units} units`:`Rent ${C.fmt(b.rent)}${t.rentAdvance?' (for '+C.monthName(k)+', in advance)':''}${b.water?' \u00B7 Water '+C.fmt(b.water):''}${!pt&&b.elec?' \u00B7 Electricity '+C.fmt(b.elec):''}`}{pt!=='elec'&&t.rentTo==='owner'?' \u00B7 rent paid to owner':''}</T>
+      <Row style={{marginTop:12}}><Row gap={16}><Link title={open[key]?'Hide message':'See message'} onPress={()=>setOpen(o=>({...o,[key]:!o[key]}))}/>
+          {left>0?qrList(t,k,pt).map(([q,l])=><Link key={l} title={l} onPress={()=>sendQr(ctx,t,k,q)}/>):null}</Row>
+        {sent?<Row gap={10}><Badge b={{text:'Sent',kind:'paid'}}/><Btn sm kind="outline" title="Send again" onPress={()=>send(t,pt)}/></Row>:<Btn sm kind="wa" title="Send on WhatsApp" onPress={()=>send(t,pt)}/>}</Row>
+      <Row style={{marginTop:10}}>{left<=0?<T c="green" style={{fontWeight:'600'}}>Paid {C.fmt(x.paid)}</T>
+        :<><T v="small" style={{flex:1}}>{x.paid?C.fmt(x.paid)+' paid so far':'Paid right away?'}</T><Btn sm kind="green" title={'Paid in full '+C.fmt(left)} onPress={()=>ctx.run(A.markPaid(t.id,k,pt))}/></>}</Row>
+      {open[key]?<Preview text={C.waMessage(t.id,k,pt)}/>:null}
+    </Card>;};
+  const elecItems=items.filter(([,pt])=>pt==='elec');
+  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={unsent.length>1?<Btn kind="wa" title={`Send all ${unsent.length} bills`} onPress={()=>ctx.sheet(<SendAll k={k} list={unsent.map(([t,pt])=>[t.id,pt])}/>)}/>:null}>
     <MonthBar/>
-    {missing.length?<Note>Enter readings for {missing.map(p=>p.name).join(', ')} first. Those bills can't be made yet.</Note>:null}
-    {!ready.length?<Empty><T c="muted">No bills yet.</T><Gap h={16}/><Btn title="Enter readings" onPress={()=>ctx.jump('utility')}/></Empty>:null}
-    {ready.map(t=>{const b=C.bill(t.id,k),sent=r.sent[t.id],st=C.status(t.id,k),pa=C.paidAmount(t.id,k);
-      return <Card key={t.id}>
-        <Row><View style={{flex:1}}><Row justify="flex-start"><T v="name">{t.name}</T><AdvTag t={t}/></Row><T v="small">{C.place(t)}</T></View><T v="amt">{C.fmt(b.total)}</T></Row>
-        <T v="small" style={{marginTop:6}}>Rent {C.fmt(b.rent)}{t.rentAdvance?' (for '+C.monthName(k)+', in advance)':''}{b.elec?' \u00B7 Electricity '+C.fmt(b.elec):''}{b.water?' \u00B7 Water '+C.fmt(b.water):''}</T>
-        <Row style={{marginTop:12}}><Link title={open[t.id]?'Hide message':'See message'} onPress={()=>setOpen(o=>({...o,[t.id]:!o[t.id]}))}/>
-          {sent?<Row gap={10}><Badge b={{text:'Sent',kind:'paid'}}/><Btn sm kind="outline" title="Send again" onPress={()=>send(t.id)}/></Row>:<Btn sm kind="wa" title="Send on WhatsApp" onPress={()=>send(t.id)}/>}</Row>
-        <Row style={{marginTop:10}}>{st==='paid'?<T c="green" style={{fontWeight:'600'}}>Paid {C.fmt(pa)}</T>
-          :<><T v="small" style={{flex:1}}>{pa?C.fmt(pa)+' paid so far':'Paid right away?'}</T><Btn sm kind="green" title={'Paid in full '+C.fmt(C.dueLeft(t.id,k))} onPress={()=>ctx.run(A.markPaid(t.id,k))}/></>}</Row>
-        {open[t.id]?<Preview text={C.waMessage(t.id,k)}/>:null}
-      </Card>;})}
+    {missing.length?<Note>{split?'Electricity bills for '+missing.map(p=>p.name).join(', ')+' need readings first.':`Enter readings for ${missing.map(p=>p.name).join(', ')} first. Those bills can't be made yet.`}</Note>:null}
+    {!items.length?<Empty><T c="muted">No bills yet.</T><Gap h={16}/><Btn title="Enter readings" onPress={()=>ctx.jump('utility')}/></Empty>:null}
+    {together?items.map(card):<>
+      {ts.length?<Section style={{marginTop:4}}>Rent bills</Section>:null}{items.filter(([,pt])=>pt==='rent').map(card)}
+      {ts.length?<Section>Electricity bills</Section>:null}
+      {elecItems.length?elecItems.map(card):ts.length?<Card><T c="muted">Save this month's readings to make electricity bills.</T></Card>:null}</>}
   </Page>;
 }
-function SendAll({k}){
-  const ctx=useApp(),r=C.rec(k);
-  const [q]=useState(()=>C.billedTenants(k).filter(t=>C.bill(t.id,k)&&!r.sent[t.id]).map(t=>t.id));
+function SendAll({k,list}){
+  const ctx=useApp();
+  const [q]=useState(list);
   const [i,setI]=useState(0);
   const done=i>=q.length;
   useEffect(()=>{if(done){ctx.closeSheet();ctx.toast('All bills sent');ctx.refresh();}},[done]);
   if(done)return null;
-  const t=C.tenant(q[i]),b=C.bill(t.id,k);
-  return <View><H3 sub={`${t.name} \u00B7 ${C.fmt(b.total)}`}>Bill {i+1} of {q.length}</H3>
-    <Preview text={C.waMessage(t.id,k)}/>
+  const [tid,pt]=q[i],t=C.tenant(tid),x=C.partOf(tid,k,pt);
+  return <View><H3 sub={`${t.name}${pt?' \u00B7 '+PART[pt]:''} \u00B7 ${C.fmt(x.due)}`}>Bill {i+1} of {q.length}</H3>
+    <Preview text={C.waMessage(tid,k,pt)}/>
     <T v="small" style={{marginVertical:12}}>WhatsApp opens with the message ready. Press send there, then come back here for the next one.</T>
-    <Btn kind="wa" title="Open WhatsApp" onPress={()=>{openWhatsApp(t.phone,C.waMessage(t.id,k));r.sent[t.id]=true;ctx.persist();setI(i+1);}}/><Gap/>
-    <Btn kind="outline" title={'Skip '+C.first(t.name)} onPress={()=>setI(i+1)}/></View>;
+    <Pair a={<Btn kind="outline" title={'Skip '+C.first(t.name)} onPress={()=>setI(i+1)}/>}
+      b={<Btn kind="wa" title="Open WhatsApp" onPress={()=>{openWhatsApp(t.phone,C.waMessage(tid,k,pt));A.markSent(tid,k,pt);ctx.persist();setI(i+1);}}/>}/></View>;
 }
 
 export function Collect({scrollRef,bottomInset}){
@@ -159,7 +187,14 @@ export function Collect({scrollRef,bottomInset}){
     {billed.map(t=>{const b=C.bill(t.id,k),s=C.status(t.id,k),pa=C.paidAmount(t.id,k),a=C.acctMonth(t.id,k),ro=C.remindedOn(t.id);
       return <Card key={t.id} onPress={()=>ctx.sheet(<PaySheet tid={t.id} k={k}/>)}>
         <Row><View style={{flex:1}}><Row justify="flex-start"><T v="name">{t.name}</T><AdvTag t={t}/></Row><T v="small">{C.place(t)}</T></View><Badge b={C.badge(t.id,k)}/></Row>
-        {s==='paid'?<Row style={{marginTop:12}}><T c="muted">{r.paid[t.id]?'Paid on '+C.dayMon(r.paid[t.id].date):'Paid from advance'}</T><T v="amt" c="green">{C.fmt(pa)}</T></Row>
+        {s==='paid'?<Row style={{marginTop:12}}><T c="muted">{(r.paidE[t.id]||r.paid[t.id])?'Paid on '+C.dayMon((r.paidE[t.id]||r.paid[t.id]).date):'Paid from advance'}</T><T v="amt" c="green">{C.fmt(pa)}</T></Row>
+        :b.split?<View style={{marginTop:8}}>{[['rent','Rent'+(b.water?' + water':'')],['elec','Electricity']].filter(([n])=>a.parts[n].due>0).map(([n,l])=>{const x=a.parts[n];
+            return <Row key={n} style={{paddingVertical:6}}><View style={{flex:1}}><T>{l}{n==='rent'&&t.rentTo==='owner'?' (to owner)':''}</T>
+              <T v="small">{x.left>0?(x.paid?C.fmt(x.paid)+' paid · ':'')+C.fmt(x.left)+' left':'Paid'}</T></View>
+              {x.left>0?<Btn sm kind="green" title={'Paid '+C.fmt(x.left)} onPress={()=>ctx.run(A.markPaid(t.id,k,n))}/>:<T c="green" style={{fontWeight:'700',fontSize:16}}>{'✓'}</T>}</Row>;})}
+            {!b.ready&&C.billable(C.prop(t.property_id))?<T v="small" style={{marginTop:4}}>Electricity: {r.skip[t.property_id]?'skipped this month':'readings not saved yet'}</T>:null}
+            {s.includes('over')?<View style={{marginTop:10}}><Btn kind="wa" title="Remind" onPress={()=>remind(ctx,t.id,k)}/></View>:null}
+            {ro?<T v="small" style={{marginTop:6}}>Reminded on {C.dayMon(ro)}</T>:null}</View>
         :<View><Row style={{marginTop:12}}><T c="muted">{pa?'Still to pay':'Amount due'}</T><T v="amt" c={s.includes('over')?'red':'orange'}>{C.fmt(b.total-pa)}</T></Row>
           {pa?<T v="small" style={{marginTop:4}}>{C.fmt(pa)} of {C.fmt(b.total)} already paid{a.applied?' (incl. '+C.fmt(a.applied)+' from advance)':''}</T>:null}
           <Pair style={{marginTop:12}} a={<Btn kind="green" title={'Paid '+C.fmt(b.total-pa)} onPress={()=>ctx.run(A.markPaid(t.id,k))}/>}
@@ -170,6 +205,22 @@ export function Collect({scrollRef,bottomInset}){
   </Page>;
 }
 function PaySheet({tid,k}){
+  if(C.bill(tid,k).split)return <PaySplit tid={tid} k={k}/>;
+  return <PayOne tid={tid} k={k}/>;
+}
+function PaySplit({tid,k}){
+  const ctx=useApp(),r=C.rec(k),t=C.tenant(tid),P=C.acctMonth(tid,k).parts,b=C.bill(tid,k);
+  const [f,setF]=useState({rent:r.paid[tid]?String(r.paid[tid].cash):'',elec:r.paidE[tid]?String(r.paidE[tid].cash):''});const set=n=>v=>setF(x=>({...x,[n]:v}));
+  const row=(n,l)=>P[n].due?<View key={n}><Line l={l} lc="muted" r={C.fmt(P[n].due)}/>{P[n].applied?<Line l="  From advance" lc="muted" r={C.fmt(P[n].applied)}/>:null}</View>:null;
+  return <View><H3 sub={C.monthLong(k)+(t.rentTo==='owner'?' · rent is paid to the owner':'')}>{t.name}</H3>
+    {row('rent','Rent'+(b.water?' + water':''))}{row('elec','Electricity')}
+    <Pair style={{marginTop:12}} a={<Field label="Rent received" keyboard="num" placeholder="0" value={f.rent} onChangeText={set('rent')}/>}
+      b={P.elec.due?<Field label="Electricity received" keyboard="num" placeholder="0" value={f.elec} onChangeText={set('elec')}/>:null}/>
+    <T v="small" style={{marginTop:-6,marginBottom:12}}>Anything above the bill is kept as advance for next month.</T>
+    <SheetBtns ok="Save" kind="green" onOk={()=>ctx.run(A.savePaySplit(tid,k,f))}/>
+    {r.paid[tid]||r.paidE[tid]?<View style={{marginTop:10}}><Btn kind="danger" title="Mark as not paid" onPress={()=>ctx.ask(`Mark ${C.first(t.name)} as not paid?`,'The payments for this month will be removed.','Mark as not paid',()=>ctx.run(A.unpay(tid,k)))}/></View>:null}</View>;
+}
+function PayOne({tid,k}){
   const ctx=useApp(),r=C.rec(k),t=C.tenant(tid),b=C.bill(tid,k),p=r.paid[tid],a=C.acctMonth(tid,k);
   const [items,setItems]=useState(p&&!p.full?p.items:[]);
   const [extra,setExtra]=useState(p&&p.extra?String(p.extra):'');

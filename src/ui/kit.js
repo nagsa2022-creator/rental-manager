@@ -158,7 +158,7 @@ export const st=StyleSheet.create({
   avatar:{width:36,height:36,borderRadius:18,backgroundColor:COL.alt,borderWidth:1,borderColor:COL.border,alignItems:'center',justifyContent:'center'},
   fab:{position:'absolute',right:16,width:56,height:56,borderRadius:28,backgroundColor:COL.primaryDark,alignItems:'center',justifyContent:'center',elevation:4},
   mbtn:{width:34,height:34,borderRadius:17,borderWidth:1,borderColor:COL.border,backgroundColor:COL.card,alignItems:'center',justifyContent:'center'},
-  kv:{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:10},kvBox:{backgroundColor:COL.alt,borderRadius:8,paddingVertical:7,paddingHorizontal:8,width:'32.2%'},
+  kv:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:6,marginTop:10},kvBox:{backgroundColor:COL.alt,borderRadius:8,paddingVertical:7,paddingHorizontal:8,width:'32.5%'},
   tr:{flexDirection:'row',borderBottomWidth:1,borderBottomColor:COL.border},
 });
 

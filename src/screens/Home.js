@@ -8,11 +8,12 @@ import { T, Card, Row, Btn, Section, Line, Chev, MonthBar, Page } from '../ui/ki
 import { openWhatsApp } from '../platform';
 import { backupNow } from './More';
 
+const allSent=(t,k,r)=>{const b=C.bill(t.id,k);return !!b&&!!r.sent[t.id]&&(!b.split||!b.elec||!!r.sentE[t.id]);};
 export function steps(k){
   const r=C.rec(k),P=C.activeProps(),T=C.billedTenants(k);
   return [
-    {id:'utility',title:'Enter readings',sub:'Electricity meters for every property',done:P.filter(p=>r.saved[p.id]).length,of:P.length},
-    {id:'bills',title:'Send bills',sub:'WhatsApp each tenant',done:T.filter(t=>r.sent[t.id]&&C.bill(t.id,k)).length,of:T.length},
+    {id:'utility',title:'Enter readings',sub:'Electricity meters for every property',done:P.filter(p=>r.saved[p.id]||r.skip[p.id]).length,of:P.length},
+    {id:'bills',title:'Send bills',sub:'WhatsApp each tenant',done:T.filter(t=>allSent(t,k,r)).length,of:T.length},
     {id:'collect',title:'Collect rent and electricity',sub:'Mark who has paid',done:T.filter(t=>C.status(t.id,k)==='paid').length,of:T.length}];
 }
 function upcoming(){
@@ -37,8 +38,8 @@ export default function Home({scrollRef,bottomInset}){
   TS.forEach(t=>{const b=C.bill(t.id,k);total+=b?b.total:C.rentFor(t,k);got+=C.paidAmount(t.id,k);});
   const pct=total?Math.round(got/total*100):0;
   const attn=[];
-  C.activeProps().forEach(p=>{if(!r.saved[p.id])attn.push({c:COL.warning,b:p.name,t:': readings not entered',go:()=>go('utility')});});
-  const unsent=TS.filter(t=>C.bill(t.id,k)&&!r.sent[t.id]).length;
+  C.activeProps().forEach(p=>{if(!r.saved[p.id]&&!r.skip[p.id])attn.push({c:COL.warning,b:p.name,t:': readings not entered',go:()=>go('utility')});});
+  const unsent=TS.filter(t=>C.bill(t.id,k)&&!allSent(t,k,r)).length;
   if(unsent)attn.push({c:COL.primary,b:`${unsent} bill${unsent>1?'s':''}`,t:' ready to send',go:()=>go('bills')});
   TS.forEach(t=>{const s=C.status(t.id,k);if(s==='overdue'||s==='partial-over'){const ro=C.remindedOn(t.id);
     attn.push({c:COL.danger,b:t.name,t:`: ${C.fmt(C.bill(t.id,k).total-C.paidAmount(t.id,k))}, ${C.daysLate(t.id,k)} days late`,small:ro?' \u00B7 reminded '+C.dayMon(ro):'',go:()=>go('collect'),remind:t.id});}});

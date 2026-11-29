@@ -11,6 +11,12 @@ export const openWhatsApp=(phone,text)=>open('https://wa.me/'+(phone||'')+(text?
 export const callPhone=phone=>open('tel:+'+phone);
 export const payUpi=(o,amt)=>open(`upi://pay?pa=${encodeURIComponent(o.upi)}&pn=${encodeURIComponent(o.name)}&am=${amt}&cu=INR&tn=${encodeURIComponent('Rent payout')}`);
 
+// Shares a UPI QR image. Android cannot attach an image to a wa.me chat link, so the share menu opens.
+export async function shareQr(name,base64){
+  const uri=FileSystem.cacheDirectory+name.replace(/[^\w]+/g,'_')+'.png';
+  await FileSystem.writeAsStringAsync(uri,base64,{encoding:FileSystem.EncodingType.Base64});
+  await Sharing.shareAsync(uri,{mimeType:'image/png',dialogTitle:name});
+}
 export const csv=rows=>'\uFEFF'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
 export async function shareText(name,text,mimeType){
   const uri=FileSystem.cacheDirectory+name;

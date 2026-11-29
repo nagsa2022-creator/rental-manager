@@ -20,8 +20,9 @@ export function initDb(){
 // Fills in settings added in later versions, so old backups and old installs keep working.
 export function upgradeData(s){
   s.settings=s.settings||{};
-  const d={template:DEFAULT_TEMPLATE,reminder:DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full',textSize:'normal'};
+  const d={template:DEFAULT_TEMPLATE,reminder:DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full',textSize:'normal',together:false,me:{name:'',phone:'',upi:''}};
   Object.keys(d).forEach(k=>{if(s.settings[k]===undefined)s.settings[k]=d[k];});
+  if(!s.settings.template.includes('{pending}'))s.settings.template=s.settings.template.replace('{paid_lines}','{paid_lines}{pending}');
   ['owners','properties','tenants','expenses','payouts'].forEach(k=>{s[k]=s[k]||[];});
   s.meterStarts=s.meterStarts||{};s.months=s.months||{};
   s.properties.forEach(upgradeProp);
