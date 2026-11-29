@@ -315,6 +315,19 @@ function ledger(oid){
   let bal=0;E.forEach(e=>{bal+=e.amt;e.bal=bal;});
   return {entries:E,balance:bal};
 }
+// Turns months saved before v3.4 into separate rent and electricity bills. Cash already received goes to rent first.
+function toSplit(s){
+  const was=S;S=s;
+  try{
+    const old=Object.keys(s.months).filter(k=>!s.months[k].mode),pay={};
+    old.forEach(k=>Object.keys(s.months[k].paid||{}).forEach(tid=>{const b=bill(tid,k);if(b)pay[k+'|'+tid]={cash:acctMonth(tid,k).cash,rent:b.rent+b.water,elec:b.elec};}));
+    old.forEach(k=>{const r=rec(k),paid=r.paid;r.mode='split';r.paid={};
+      Object.keys(paid).forEach(tid=>{const x=pay[k+'|'+tid];if(!x)return;const rc=Math.min(x.cash,x.rent),ec=x.cash-rc,date=paid[tid].date;
+        if(rc>0)r.paid[tid]={cash:rc,date};if(ec>0)r.paidE[tid]={cash:ec,date};});
+      Object.keys(r.sent).forEach(tid=>{if(r.bills[tid]&&r.bills[tid].elec)r.sentE[tid]=true;});});
+  }finally{S=was;}
+  return s;
+}
 const holdText=b=>b>=0?`You hold ${fmt(b)}`:`Paid ${fmt(-b)} in advance`;
 
 // Who the tenant pays. Electricity always comes to the manager; rent can go straight to the owner.
@@ -357,4 +370,4 @@ const fromNow=s=>{const d=Math.round((new Date(s+'T00:00')-new Date(TODAY_ISO+'T
   return d===0?'today':d===1?'tomorrow':d===-1?'yesterday':d>0?`in ${d} days`:`${-d} days ago`;};
 const remindedOn=tid=>peek(K())?.reminded?.[tid];
 
-export {setNewMode,elecDue,rentPayee,elecPayee,pendingBefore,elecMonths,partOf,fromNow,pathOf,methodAt,agreeDays,agreeSoon,COMMON,propOfMeter,kindOf,parentOf,meterType,nodeAt,dead,kids,isLeaf,below,roots,rootKids,methodOf,billable,readingPlan,measured,tenantsUnder,commonOf,meterLabel,liveRooms,meterOf,roomLabel,S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};
+export {toSplit,setNewMode,elecDue,rentPayee,elecPayee,pendingBefore,elecMonths,partOf,fromNow,pathOf,methodAt,agreeDays,agreeSoon,COMMON,propOfMeter,kindOf,parentOf,meterType,nodeAt,dead,kids,isLeaf,below,roots,rootKids,methodOf,billable,readingPlan,measured,tenantsUnder,commonOf,meterLabel,liveRooms,meterOf,roomLabel,S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};

@@ -78,7 +78,7 @@ export function More({scrollRef,bottomInset}){
         <Seg options={[['full','Full month'],['days','Only days stayed']]} value={s.prorate} onChange={v=>{setOpt('prorate',v);ctx.toast('Saved');}}/></View></Card>
     <Section>Display</Section><Card><T v="name" style={{marginBottom:8}}>Text size</T>
       <Seg options={[['normal','Normal'],['large','Large']]} value={s.textSize||'normal'} onChange={v=>setOpt('textSize',v)}/></Card>
-    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.4.0</T>
+    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.4.1</T>
   </Page>;
 }
 

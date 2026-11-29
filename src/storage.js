@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import { DEFAULT_REMINDER, DEFAULT_TEMPLATE } from './logic/core';
+import { DEFAULT_REMINDER, DEFAULT_TEMPLATE, toSplit } from './logic/core';
 import { upgradeProp } from './logic/actions';
 
 const db=SQLite.openDatabaseSync('rental.db');
@@ -26,7 +26,7 @@ export function upgradeData(s){
   ['owners','properties','tenants','expenses','payouts'].forEach(k=>{s[k]=s[k]||[];});
   s.meterStarts=s.meterStarts||{};s.months=s.months||{};
   s.properties.forEach(upgradeProp);
-  return s;
+  return toSplit(s);
 }
 
 export function loadState(){
