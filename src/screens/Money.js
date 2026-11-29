@@ -10,48 +10,42 @@ import { remind } from './Home';
 
 const num=v=>v===''||!Number.isFinite(+v)?undefined:+v;
 const AdvTag=({t})=>t.rentAdvance?<Tag c="blue">Rent in advance</Tag>:null;
+const amt=a=><T c="orange" style={{fontWeight:'700'}}>{C.fmt(a)}</T>;
 
-// m = the meter; rooms = the rooms it covers; of = flat name when this is a room meter inside a flat.
-function Calc({p,m,rooms,of,k,draft,sh}){
-  const v=draft.meter[m.id],i=sh.info[m.id],occ=rooms.flatMap(rm=>C.occupants(rm.id,k)),bad=v!=null&&v<C.meterOpen(m.id,k);
-  const share=of&&p.method==='split'?' of '+of+' share':' of bill';
-  let line;
-  if(bad)line=<T c="red" style={{fontSize:13}}>Must be more than last reading ({C.meterOpen(m.id,k)})</T>;
-  else if(v==null)line=<T v="small">{occ.length?'Type the new reading':'Not charged while vacant'}</T>;
+function MeterRow({p,m,k,d,set,sh}){
+  const n=m.common?null:C.nodeAt(p,m.id),occ=n?C.tenantsUnder(p,n,k):[],v=d.meter[m.id],last=C.meterOpen(m.id,k),bad=v!=null&&v<last,i=sh.info[m.id];
+  const name=m.common?'Common area':n.name,who=m.common?'':' \u00B7 '+(occ.map(t=>t.name).join(', ')||'Vacant');
+  let line=null;
+  if(bad)line=<T c="red" style={{fontSize:13}}>Must be more than last reading ({last})</T>;
+  else if(v==null)line=<T v="small">{m.occ?'Type the new reading':'Not charged while vacant'}</T>;
+  else if(!i)line=null;
   else if(i.vacant)line=<T v="small">{i.units} units {'\u00B7'} vacant, not charged</T>;
-  else if(p.method==='split')line=<T c="muted">{i.units} units {'\u00B7'} {(i.pct??100).toFixed(1)}%{share} = <T c="orange" style={{fontWeight:'700'}}>{C.fmt(i.amount)}</T></T>;
-  else line=<T c="muted">{i.units} units {'\u00D7'} {C.rate(p.rate)} = <T c="orange" style={{fontWeight:'700'}}>{C.fmt(i.amount)}</T></T>;
-  const occRooms=rooms.filter(rm=>C.occupants(rm.id,k).length);
-  const each=rooms.length>1&&occRooms.length?`${occRooms.map(rm=>rm.name+' '+C.fmt(sh.info[rm.id].amount)).join(' \u00B7 ')}${occRooms.length<rooms.length?' (empty rooms not charged)':''}`
-    :occ.length>1?`${C.fmt(i.amount/occ.length)} each for ${occ.length} tenants`:null;
-  return <View style={{marginTop:6}}>{line}{v!=null&&!bad&&!i.vacant&&each?<T v="small">{each}</T>:null}</View>;
+  else if(m.common)line=<T c="muted">{i.units} units = {amt(i.amount)}, shared equally</T>;
+  else line=<T c="muted">{i.units} units{i.pct!=null?` \u00B7 ${i.pct.toFixed(1)}%`:''} = {amt(i.amount)}{i.common?<T v="small"> (incl. {C.fmt(i.common)} common area)</T>:null}</T>;
+  return <View style={{paddingVertical:12,paddingLeft:m.depth*14,borderTopWidth:1,borderTopColor:COL.border,opacity:m.occ?1:0.6}}>
+    <Row><T style={{fontWeight:'600',flex:1}}>{name}{who}</T><T v="small">Last: {last}</T></Row>
+    <Field style={{marginTop:8,marginBottom:0}} keyboard="num" placeholder={m.occ?'New reading':'Reading (optional)'} value={v??''} onChangeText={x=>set('meter',m.id,x)} err={bad}/>
+    {line?<View style={{marginTop:6}}>{line}</View>:null}</View>;
 }
-function MeterRow({p,m,label,rooms,of,k,d,set,sh}){
-  const occ=rooms.flatMap(rm=>C.occupants(rm.id,k)),bad=d.meter[m.id]!=null&&d.meter[m.id]<C.meterOpen(m.id,k);
-  return <View style={{paddingVertical:12,borderTopWidth:1,borderTopColor:COL.border,opacity:occ.length?1:0.6}}>
-    <Row><T style={{fontWeight:'600',flex:1}}>{label} {'\u00B7'} {occ.map(t=>t.name).join(', ')||'Vacant'}</T><T v="small">Last: {C.meterOpen(m.id,k)}</T></Row>
-    <Field style={{marginTop:8,marginBottom:0}} keyboard="num" placeholder={occ.length?'New reading':'Reading (optional)'} value={d.meter[m.id]??''} onChangeText={v=>set('meter',m.id,v)} err={bad}/>
-    <Calc p={p} m={m} rooms={rooms} of={of} k={k} draft={d} sh={sh}/></View>;
-}
-function SubMeters({p,k,d,set,sh}){
-  return C.groups(p).map(g=>{
-    const row=(m,label,rooms,of)=><MeterRow key={m.id} p={p} m={m} label={label} rooms={rooms} of={of} k={k} d={d} set={set} sh={sh}/>;
-    if(!g.byRoom)return row(g.shared?g.f:g.rooms[0],g.shared?`${g.f.name} (${g.rooms.map(r=>r.name).join(', ')})`:(g.f||g.rooms[0]).name,g.rooms);
-    const fi=sh.info[g.f.id];
-    return <View key={g.f.id} style={{borderTopWidth:1,borderTopColor:COL.border,paddingTop:12}}>
-      <Row><T style={{fontWeight:'700'}}>{g.f.name}</T>{fi&&fi.amount?<T c="muted">{fi.units} units {'\u00B7'} <T c="orange" style={{fontWeight:'700'}}>{C.fmt(fi.amount)}</T></T>:null}</Row>
-      <View style={{paddingLeft:12}}>{g.rooms.map(rm=>row(rm,rm.name,[rm],g.f.name))}</View></View>;
-  });
-}
-function PropSummary({p,k,draft,sh}){
-  const mainU=draft.main[p.id]!=null?draft.main[p.id]-C.mainOpen(p.id,k):null;
-  const subU=p.method==='whole'?null:C.meters(p).reduce((s,m)=>s+(sh.info[m.id].units||0),0);
-  const charged=Object.values(sh.out).reduce((s,a)=>s+a,0);
-  return <View style={{marginTop:6}}>
+// Places with no meter that still got a share of the leftover units.
+const unmetered=(p,n)=>C.rootKids(p,n).flatMap(c=>[...(C.meterType(c)==='none'?[c]:[]),...unmetered(p,c)]);
+function RootCard({p,rp,k,d,set,sh}){
+  const own=rp.node===p,label=own?'Main meter (electricity company)':`${C.meterLabel(rp.id)} \u00B7 own main meter`;
+  const ts=C.tenantsUnder(p,rp.node,k);
+  if(rp.method==='none')return own?null:<T c="muted" style={{marginTop:12}}>{C.meterLabel(rp.id)}: no electricity bill.</T>;
+  const mainU=d.main[rp.id]!=null?d.main[rp.id]-C.mainOpen(rp.id,k):null;
+  const charged=ts.reduce((s,t)=>s+(sh.out[t.id]||0),0);
+  return <View style={{marginTop:14}}>
+    <T style={{fontWeight:'700',fontSize:13,color:COL.sec,marginBottom:8}}>{label}{own?'':' \u00B7 '+C.METHOD_SHORT[rp.method]}</T>
+    <Row gap={10} align="flex-start">
+      <Field style={{flex:1}} label={'New reading \u00B7 Last: '+C.mainOpen(rp.id,k)} keyboard="num" placeholder={rp.needMain?'Reading':'Reading (optional)'} value={d.main[rp.id]??''} onChangeText={v=>set('main',rp.id,v)} err={mainU!=null&&mainU<0}/>
+      <Field style={{flex:1}} label={rp.method==='rate'?'Bill amount (optional)':'Bill amount'} keyboard="num" placeholder={'\u20B9'} value={d.bill[rp.id]??''} onChangeText={v=>set('bill',rp.id,v)}/></Row>
+    {rp.method==='whole'?<T c="muted">{ts.map(t=>t.name).join(', ')||'No tenant'} {ts.length>1?'share':'pays'} the whole bill.</T>:null}
+    {rp.meters.length?<T style={{fontWeight:'700',fontSize:13,color:COL.sec,marginBottom:4}}>Sub-meters</T>:null}
+    {rp.meters.map(m=><MeterRow key={m.id} p={p} m={m} k={k} d={d} set={set} sh={sh}/>)}
+    {unmetered(p,rp.node).filter(n=>sh.info[n.id]&&!sh.info[n.id].vacant).map(n=><Line key={n.id} l={<T c="muted">{C.roomLabel(n.id)} (no meter) {'\u00B7'} {Math.round(sh.info[n.id].units)} units</T>} r={amt(sh.info[n.id].amount)}/>)}
     {mainU!=null&&mainU>=0?<Line l="Main meter" r={mainU+' units'} lc="green" rc="green"/>:null}
-    {subU!=null&&mainU!=null&&mainU>=0?<Line l={'Common areas (main \u2212 sub-meters)'} r={(mainU-subU)+' units'} lc="green" rc="green"/>:null}
-    {p.method==='whole'&&+draft.bill[p.id]?Object.entries(sh.out).map(([tid,a])=><Line key={tid} l={C.tenant(tid).name} r={C.fmt(a)} rc="orange"/>):null}
-    {charged?<Line l={<T style={{fontWeight:'700'}}>Charged to tenants</T>} r={<T style={{fontWeight:'700'}}>{C.fmt(charged)}{p.method!=='rate'&&charged===+draft.bill[p.id]?<T c="green"> {'\u2713'} matches bill</T>:null}</T>}/>:null}
+    {charged?<Line l={<T style={{fontWeight:'700'}}>Charged to tenants</T>} r={<T style={{fontWeight:'700'}}>{C.fmt(charged)}{rp.method!=='rate'&&charged===+d.bill[rp.id]?<T c="green"> {'\u2713'} matches bill</T>:null}</T>}/>:null}
   </View>;
 }
 
@@ -67,37 +61,31 @@ function UtilityMonth({scrollRef,bottomInset}){
   };
   const props=C.activeProps();
   const [start]=useState(()=>JSON.stringify(d));const changed=JSON.stringify(d)!==start;
-  const need=props.filter(p=>p.method!=='none'&&p.method!=='whole').flatMap(p=>C.groups(p).flatMap(g=>C.groupMeters(g).filter(m=>(g.shared?g.rooms:[m]).some(rm=>C.occupants(rm.id,k).length))));
+  const need=props.filter(C.billable).flatMap(p=>C.readingPlan(p,k).flatMap(rp=>rp.meters.filter(m=>m.occ)));
   const filled=need.filter(m=>d.meter[m.id]!=null).length;
   const label='Save readings'+(need.length?` \u00B7 ${filled} of ${need.length} filled`:'');
-  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={props.some(p=>p.method!=='none')?<Btn title={label} disabled={!changed&&props.every(p=>p.method==='none'||r.saved[p.id])} onPress={()=>save()}/>:null}>
+  return <Page scrollRef={scrollRef} bottomInset={bottomInset} bottom={props.some(C.billable)?<Btn title={label} disabled={!changed&&props.every(p=>!C.billable(p)||r.saved[p.id])} onPress={()=>save()}/>:null}>
     <MonthBar/>
     <T c="muted" style={{marginHorizontal:4,marginBottom:12}}>Last month's reading is shown above each box. Just type the new numbers. Water bills go in <T c="blue" onPress={()=>ctx.go('expenses')}>Other expenses</T>.</T>
     {!props.length?<Empty>No properties yet. Add one under Properties.</Empty>:null}
     {props.map(p=>{
+      const off=!C.billable(p);
       const head=<Row><View style={{flex:1}}><T v="name">{p.name}</T><T v="small">{C.METHODS[p.method]}{p.method==='rate'?' ('+C.rate(p.rate)+')':''} {'\u00B7'} <T c="blue" style={{fontSize:12}} onPress={()=>ctx.go('property',p.id)}>Change</T></T></View>
-        <Badge b={p.method==='none'?{text:'No bill',kind:'grey'}:r.saved[p.id]?{text:'Saved',kind:'paid'}:{text:'Not saved',kind:'due'}}/></Row>;
-      if(p.method==='none')return <Card key={p.id}>{head}<T c="muted" style={{marginTop:8}}>Nothing to enter. Rent bills are made automatically.</T></Card>;
+        <Badge b={off?{text:'No bill',kind:'grey'}:r.saved[p.id]?{text:'Saved',kind:'paid'}:{text:'Not saved',kind:'due'}}/></Row>;
+      if(off)return <Card key={p.id}>{head}<T c="muted" style={{marginTop:8}}>Nothing to enter. Rent bills are made automatically.</T></Card>;
       const sh=C.elecShares(p.id,k,d),ts=C.tenantsIn(p.id,k);
       return <Card key={p.id}>{head}
         {r.saved[p.id]&&ts.some(t=>r.sent[t.id])?<View style={{marginTop:10}}><Note>Bills already sent. If you change these readings, send the updated bills again.</Note></View>:null}
-        <T style={{fontWeight:'700',fontSize:13,color:COL.sec,marginTop:14,marginBottom:8}}>Main meter (electricity company)</T>
-        <Row gap={10} align="flex-start">
-          <Field style={{flex:1}} label={'New reading \u00B7 Last: '+C.mainOpen(p.id,k)} keyboard="num" placeholder="Reading" value={d.main[p.id]??''} onChangeText={v=>set('main',p.id,v)} err={d.main[p.id]!=null&&d.main[p.id]<C.mainOpen(p.id,k)}/>
-          <Field style={{flex:1}} label={p.method==='rate'?'Bill amount (optional)':'Bill amount'} keyboard="num" placeholder={'\u20B9'} value={d.bill[p.id]??''} onChangeText={v=>set('bill',p.id,v)}/></Row>
-        {p.method!=='whole'?<View><T style={{fontWeight:'700',fontSize:13,color:COL.sec,marginBottom:4}}>Sub-meters</T>
-          <SubMeters p={p} k={k} d={d} set={set} sh={sh}/></View>
-          :<T c="muted">{ts.map(t=>t.name).join(', ')||'No tenant'} {ts.length>1?'share':'pays'} the whole bill.</T>}
-        <PropSummary p={p} k={k} draft={d} sh={sh}/></Card>;
+        {C.readingPlan(p,k).map(rp=><RootCard key={rp.id} p={p} rp={rp} k={k} d={d} set={set} sh={sh}/>)}</Card>;
     })}
-    {props.some(p=>p.method!=='none')?<Section>Electricity history</Section>:null}
-    {props.filter(p=>p.method!=='none').map(p=>{
-      const rows=Object.keys(C.S.months).sort().reverse().filter(m=>C.peek(m).saved[p.id]).map(m=>{const x=C.peek(m),mu=x.main[p.id]!=null?x.main[p.id]-C.mainOpen(p.id,m):'-';
+    {props.some(C.billable)?<Section>Electricity history</Section>:null}
+    {props.filter(C.billable).map(p=>{
+      const rows=Object.keys(C.S.months).sort().reverse().filter(m=>C.peek(m).saved[p.id]).map(m=>{const x=C.peek(m),ids=C.roots(p).map(n=>n===p?p.id:n.id).filter(id=>x.main[id]!=null),mu=ids.length?ids.reduce((s,id)=>s+x.main[id]-C.mainOpen(id,m),0):'-';
         const ch=C.tenantsIn(p.id,m).reduce((s,t)=>s+(x.bills[t.id]?.elec||0),0);return [C.monthName(m)+' '+m.slice(0,4),mu,C.fmt(x.elecPaid[p.id]||0),C.fmt(ch)];});
       return <View key={p.id}><T style={{fontWeight:'600',margin:4}}>{p.name}</T>
         <Table head={['Month','Main units','Bill','Charged']} rows={rows} widths={[100,90,90,90]}/>
-        {C.meters(p).map(rm=>{const ms=Object.keys(C.S.months).sort().reverse().filter(m=>C.peek(m).meter[rm.id]!=null).slice(0,6);
-          return <T key={rm.id} v="small" style={{marginHorizontal:4,marginTop:-6,marginBottom:10}}><T v="small" style={{fontWeight:'700'}}>{C.meterLabel(rm)}:</T> {ms.map(m=>`${C.monthName(m)} ${C.peek(m).meter[rm.id]-C.meterOpen(rm.id,m)}u`).join(' \u00B7 ')||'no readings'}</T>;})}</View>;
+        {C.readingPlan(p,C.K()).flatMap(rp=>rp.meters).map(rm=>{const ms=Object.keys(C.S.months).sort().reverse().filter(m=>C.peek(m).meter[rm.id]!=null).slice(0,6);
+          return <T key={rm.id} v="small" style={{marginHorizontal:4,marginTop:-6,marginBottom:10}}><T v="small" style={{fontWeight:'700'}}>{C.meterLabel(rm.id)}:</T> {ms.map(m=>`${C.monthName(m)} ${C.peek(m).meter[rm.id]-C.meterOpen(rm.id,m)}u`).join(' \u00B7 ')||'no readings'}</T>;})}</View>;
     })}
   </Page>;
 }

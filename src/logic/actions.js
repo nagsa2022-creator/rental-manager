@@ -3,7 +3,7 @@
 import * as C from './core';
 const {fmt,first,uid,rec,peek,bill,tenant,owner,prop,room,activeProps,billedTenants,tenantsIn,occupants,inMonth,
   mainOpen,meterOpen,elecShares,freeze,acctMonth,advanceLeft,dueLeft,ledger,holdText,setOwner,clearAutoNoBill,
-  openMonth,roomProp,monthLong,dayMon,dayMonYr,baseRent,nextKey,METHODS,flat,groups,groupMeters,meters,meterOf}=C;
+  openMonth,roomProp,monthLong,dayMon,dayMonYr,baseRent,nextKey,METHODS,meterOf,readingPlan,meterLabel,nodeAt,below,kids,parentOf,kindOf,commonOf}=C;
 const S=()=>C.S;
 const today=()=>C.TODAY_ISO;
 const ok=(msg,undo,extra)=>({ok:true,msg,undo,...extra});
@@ -15,25 +15,32 @@ const phoneIn=v=>{v=(v||'').trim();if(!v)return '';return phoneDigits(v);};
 
 export function propProblems(pid,k,d){
   const p=prop(pid),probs=[];
-  if(d.main[pid]!=null&&d.main[pid]<mainOpen(pid,k))probs.push('main meter is lower than last month');
-  if(p.method!=='rate'&&!(+d.bill[pid]>0))probs.push('enter the bill amount');
-  if(p.method!=='whole')groups(p).forEach(g=>groupMeters(g).forEach(m=>{
-    const v=d.meter[m.id],occ=(g.shared?g.rooms:[m]).some(rm=>occupants(rm.id,k).length);
-    if(v==null&&occ)probs.push(`enter ${C.meterLabel(m)} reading`);
-    if(v!=null&&v<meterOpen(m.id,k))probs.push(`${C.meterLabel(m)} is lower than last month`);
-  }));
+  readingPlan(p,k).forEach(rp=>{
+    if(rp.method==='none')return;
+    const nm=rp.node===p?'main meter':`${meterLabel(rp.id)} main meter`;
+    if(d.main[rp.id]!=null&&d.main[rp.id]<mainOpen(rp.id,k))probs.push(`${nm} is lower than last month`);
+    if(rp.needMain&&d.main[rp.id]==null)probs.push(`enter the ${nm} reading`);
+    if(rp.method!=='rate'&&!(+d.bill[rp.id]>0))probs.push(rp.node===p?'enter the bill amount':`enter the ${meterLabel(rp.id)} bill amount`);
+    rp.meters.forEach(m=>{
+      const v=d.meter[m.id];
+      if(v==null&&m.occ)probs.push(`enter ${meterLabel(m.id)} reading`);
+      if(v!=null&&v<meterOpen(m.id,k))probs.push(`${meterLabel(m.id)} is lower than last month`);
+    });
+  });
   if(!tenantsIn(pid,k).length&&!S().tenants.some(t=>t.property_id===pid&&inMonth(t,k)))probs.push('no tenants this month');
   return probs;
 }
-export const sentProps=k=>{const r=rec(k);return activeProps().filter(p=>p.method!=='none'&&r.saved[p.id]&&tenantsIn(p.id,k).some(t=>r.sent[t.id]));};
+export const sentProps=k=>{const r=rec(k);return activeProps().filter(p=>C.billable(p)&&r.saved[p.id]&&tenantsIn(p.id,k).some(t=>r.sent[t.id]));};
 export function saveReadings(k,draft){
   const r=rec(k),done=[],left=[],oldB={};
   billedTenants(k).forEach(t=>oldB[t.id]=bill(t.id,k)?.total);
-  activeProps().filter(p=>p.method!=='none').forEach(p=>{
+  activeProps().filter(C.billable).forEach(p=>{
     const probs=propProblems(p.id,k,draft);
     if(probs.length){left.push(`${p.name} (${probs[0]})`);return;}
-    meters(p).forEach(m=>{if(draft.meter[m.id]!=null)r.meter[m.id]=draft.meter[m.id];else delete r.meter[m.id];});
-    ['main','bill'].forEach(f=>{if(draft[f][p.id]!=null)r[f][p.id]=draft[f][p.id];else delete r[f][p.id];});
+    readingPlan(p,k).forEach(rp=>{
+      rp.meters.forEach(m=>{if(draft.meter[m.id]!=null)r.meter[m.id]=draft.meter[m.id];else delete r.meter[m.id];});
+      ['main','bill'].forEach(f=>{if(draft[f][rp.id]!=null)r[f][rp.id]=draft[f][rp.id];else delete r[f][rp.id];});
+    });
     r.saved[p.id]=true;r.savedOn[p.id]=today();freeze(p.id,k);done.push(p.name);
   });
   let changed=0;billedTenants(k).forEach(t=>{if(r.sent[t.id]&&bill(t.id,k)?.total!==oldB[t.id]){delete r.sent[t.id];changed++;}});
@@ -98,60 +105,80 @@ export function delPayout(id){
 }
 
 export const METHOD_HELP={none:'Tenants are not charged for electricity (for example, it is included in the rent, or the owner pays it directly). Bills show rent only and are made automatically each month.',split:'Enter the main bill and each sub-meter reading. The bill is shared by units used. Vacant rooms are left out, so the others share the whole bill.',rate:'Each sub-meter reading \u00D7 your rate per unit.',whole:'Enter the bill amount. The tenant pays all of it (shared equally if more than one).'};
-const names=txt=>(txt||'').split(',').map(x=>x.trim()).filter(Boolean);
-function makeFlat(p,{name,byRooms,roomMeters,rooms,start}){
-  const f={id:uid('F'),name:name.trim(),byRooms:!!byRooms,roomMeters:!!byRooms&&!!roomMeters,start:+start||0};
-  const rs=byRooms?names(rooms).map(n=>({id:uid('R'),name:n,start:0,flat_id:f.id})):[{id:uid('R'),name:f.name,start:+start||0,flat_id:f.id}];
-  (p.flats=p.flats||[]).push(f);p.rooms.push(...rs);return f;
-}
-const flatProblem=f=>!(f.name||'').trim()?'Enter a name for each flat':f.byRooms&&!names(f.rooms).length?`Add at least one room in ${f.name.trim()}`:null;
-export function addProp({name,owner_id,type,flats,method,rate,main}){
+const unit=()=>({id:uid('R'),name:'Flat',start:0,kind:'flat',parent:null,meter:'sub'});
+export function addProp({name,owner_id,type,method,rate,main,common,commonStart}){
   const n=(name||'').trim();if(!n)return fail('Enter a name');
-  if(type==='Rooms'){if(!(flats||[]).length)return fail('Add at least one flat');const bad=flats.map(flatProblem).find(Boolean);if(bad)return fail(bad);}
-  const p={id:uid('P'),name:n,type,owner_id,method,rate:+rate||7,mainStart:+main||0,archived:false,rooms:[],flats:[]};
-  if(type==='Rooms')flats.forEach(f=>makeFlat(p,f));else p.rooms.push({id:uid('R'),name:'Flat',start:0});
-  S().properties.push(p);return ok(`${n} added. Set the starting meter readings below.`,null,{id:p.id});
+  const multi=type==='Rooms';
+  const p={id:uid('P'),name:n,type,owner_id,method,rate:+rate||7,mainStart:+main||0,archived:false,rooms:multi?[]:[unit()]};
+  if(multi&&common){p.common=true;p.commonStart=+commonStart||0;}
+  S().properties.push(p);return ok(multi?`${n} added. Now add its floors, flats or rooms.`:`${n} added`,null,{id:p.id});
 }
-// Older properties listed rooms directly; each such room becomes a flat rented as a whole. Bills stay the same.
-export function wrapRooms(p){
-  if(p.type!=='Rooms')return;p.flats=p.flats||[];
-  p.rooms.filter(r=>!r.flat_id).forEach(r=>{const f={id:uid('F'),name:r.name,byRooms:false,roomMeters:false,start:0,archived:r.archived};p.flats.push(f);r.flat_id=f.id;});
+// Converts older layouts (rooms directly under the property, or the v3.1 flats list) to the tree. Bills stay the same.
+export function upgradeProp(p){
+  const fl=p.flats||[];
+  fl.forEach(f=>{
+    const rs=p.rooms.filter(r=>r.flat_id===f.id);
+    if(!f.byRooms){if(!rs.length)p.rooms.push({id:f.id,name:f.name,kind:'flat',parent:null,meter:'sub',start:+f.start||0,archived:f.archived||undefined});rs.forEach(r=>Object.assign(r,{name:f.name,kind:'flat',parent:null,meter:'sub',archived:r.archived||f.archived||undefined}));return;}
+    p.rooms.push({id:f.id,name:f.name,kind:'flat',parent:null,meter:f.roomMeters?'none':'sub',method:f.roomMeters&&p.method==='rate'?'rate':'split',start:+f.start||0,archived:f.archived||undefined});
+    rs.forEach(r=>Object.assign(r,{kind:'room',parent:f.id,meter:f.roomMeters?'sub':'none'}));
+  });
+  p.rooms.forEach(r=>{delete r.flat_id;if(!r.kind)Object.assign(r,{kind:'flat',parent:null,meter:'sub'});});
+  delete p.flats;
 }
-export function addFlat(pid,f){
-  const p=prop(pid),bad=flatProblem(f);if(bad)return fail(bad);
-  const before=p.rooms.length,made=makeFlat(p,f);
-  return ok(`${made.name} added`,()=>{p.flats=p.flats.filter(x=>x!==made);p.rooms.splice(before);});
-}
-export function renameFlat(fid,name){
-  const n=(name||'').trim();if(!n)return fail('Enter a name');const f=flat(fid);f.name=n;
-  if(!f.byRooms)C.S.properties.forEach(p=>p.rooms.forEach(r=>{if(r.flat_id===fid)r.name=n;}));return ok('Saved');
-}
-// Still counts if they lived there in any month from this one on, so an unsaved month keeps its bill.
+const CHILD={null:['floor','flat','room'],floor:['flat','room'],flat:['room'],room:[]};
+export const childKinds=(pid,parent)=>CHILD[parent?kindOf(nodeAt(prop(pid),parent)):null];
 const liveTenant=t=>!t.moveOut||t.moveOut.slice(0,7)>=C.thisMonth();
-const roomsOfFlat=fid=>roomProp(fid).rooms.filter(r=>r.flat_id===fid);
-export const flatHasHistory=fid=>Object.values(S().months).some(m=>m.meter&&m.meter[fid]!=null)||roomsOfFlat(fid).some(r=>roomHasHistory(r.id));
-export function archivePlace(id,isFlat,on){
-  const rids=isFlat?roomsOfFlat(id).map(r=>r.id):[id];
-  if(on&&S().tenants.some(t=>rids.includes(t.room_id)&&liveTenant(t)))return fail('Move out the tenants here first');
-  const obj=isFlat?flat(id):room(id);obj.archived=on;
-  return ok(on?`${obj.name} archived`:`${obj.name} restored`,()=>{obj.archived=!on;});
+const subtreeIds=(p,id)=>[id,...below(p,id).map(n=>n.id)];
+export function addNode(pid,parent,f){
+  const p=prop(pid),n=(f.name||'').trim();if(!n)return fail('Enter a name');
+  if(!childKinds(pid,parent).includes(f.kind))return fail('This cannot be added here');
+  if(parent&&S().tenants.some(t=>t.room_id===parent&&liveTenant(t)))return fail(`Move out the tenant of ${nodeAt(p,parent).name} first`);
+  const x={id:uid('R'),name:n,kind:f.kind,parent:parent||null,meter:f.meter||'sub',start:+f.start||0},b=C.billable(p);
+  if(f.meter==='main'){x.mainStart=+f.start||0;x.method=f.method||'split';}
+  if(f.common){x.common=true;x.commonStart=+f.commonStart||0;}
+  p.rooms.push(x);if(p.type!=='Rooms')p.type='Rooms';billOn(p,b);
+  return ok(`${n} added`,()=>{p.rooms=p.rooms.filter(r=>r!==x);},{id:x.id});
 }
-export function deleteFlat(fid){
-  if(flatHasHistory(fid))return fail('This flat has tenants or readings. Archive it instead.');
-  const p=roomProp(fid),f=flat(fid),fl=p.flats.slice(),rs=p.rooms.slice();
-  p.flats=p.flats.filter(x=>x.id!==fid);p.rooms=p.rooms.filter(r=>r.flat_id!==fid);
-  return ok(`${f.name} deleted`,()=>{p.flats=fl;p.rooms=rs;});
+const billOn=(p,was)=>{if(!was&&C.billable(p))clearAutoNoBill(p.id);};
+export function setNode(id,key,val){
+  const n=room(id),p=roomProp(id),was=n[key],wasM=n.method,b=C.billable(p);if(was===val)return ok();
+  if(key==='name'){val=(val||'').trim();if(!val)return fail('Enter a name');}
+  n[key]=val;if(key==='meter'&&val==='main'&&n.mainStart==null)n.mainStart=0;
+  if(key==='meter'&&val!=='main')delete n.method;
+  billOn(p,b);
+  return ok(key==='name'?'Saved':'Saved. Applies to months you save from now.',()=>{n[key]=was;if(wasM!==undefined)n.method=wasM;});
+}
+export function setCommon(id,on,start){
+  const p=prop(id),n=p||room(id),was={c:n.common,s:n.commonStart};
+  n.common=!!on;if(on&&start!=null&&start!=='')n.commonStart=+start||0;else if(on&&n.commonStart==null)n.commonStart=0;
+  return ok(on?'Common area meter added':'Common area meter removed',()=>{n.common=was.c;n.commonStart=was.s;});
+}
+const readingOf=id=>Object.values(S().months).some(m=>(m.meter&&(m.meter[id]!=null||m.meter[commonOf(id)]!=null))||(m.main&&m.main[id]!=null));
+export const nodeHasHistory=id=>{const p=roomProp(id),ids=subtreeIds(p,id);return ids.some(readingOf)||S().tenants.some(t=>ids.includes(t.room_id));};
+export function archiveNode(id,on){
+  const p=roomProp(id),n=nodeAt(p,id),ids=subtreeIds(p,id);
+  if(!on){const up=C.pathOf(p,nodeAt(p,parentOf(n)));if(up.some(a=>a.archived))return fail(`Restore ${up.find(a=>a.archived).name} first`);
+    if(S().tenants.some(t=>up.some(a=>a.id===t.room_id)&&liveTenant(t)))return fail(`Move out the tenant of ${nodeAt(p,parentOf(n)).name} first`);}
+  if(on&&S().tenants.some(t=>ids.includes(t.room_id)&&liveTenant(t)))return fail('Move out the tenants here first');
+  n.archived=on||undefined;
+  return ok(on?`${n.name} archived`:`${n.name} restored`,()=>{n.archived=!on||undefined;});
+}
+export function deleteNode(id){
+  if(nodeHasHistory(id))return fail('This has tenants or readings. Archive it instead.');
+  const p=roomProp(id),n=nodeAt(p,id),ids=subtreeIds(p,id),was=p.rooms.slice();
+  p.rooms=p.rooms.filter(r=>!ids.includes(r.id));
+  return ok(`${n.name} deleted`,()=>{p.rooms=was;});
 }
 export function setType(pid,type){
   const p=prop(pid);if(p.type===type)return ok();
-  const was={type:p.type,flats:p.flats&&p.flats.slice(),fids:p.rooms.map(r=>[r,r.flat_id])};
   if(type==='Flat'){
-    if(p.rooms.length!==1||(p.flats||[]).length>1||(p.flats||[]).some(f=>f.byRooms||f.archived))return fail('Only a property with one flat rented as a whole can become a single unit');
-    p.rooms.forEach(r=>delete r.flat_id);p.flats=[];
+    const only=p.rooms.length===1?p.rooms[0]:null;
+    if(!only||only.archived||kindOf(only)==='floor'||meterType(only)!=='sub'||p.common)return fail('Only a property with one flat or room (with a sub-meter) can become a single unit');
   }
-  p.type=type;wrapRooms(p);
-  return ok('Property type changed',()=>{p.type=was.type;p.flats=was.flats;was.fids.forEach(([r,f])=>{if(f===undefined)delete r.flat_id;else r.flat_id=f;});});
+  const was=p.type;p.type=type;
+  return ok('Property type changed',()=>{p.type=was;});
 }
+const meterType=n=>n.meter||'sub';
 export function propHasHistory(pid){
   return S().tenants.some(t=>t.property_id===pid)||S().expenses.some(e=>e.pid===pid)
     ||Object.values(S().months).some(m=>['main','bill','saved'].some(f=>m[f]&&m[f][pid]!=null));
@@ -165,20 +192,9 @@ export function setMethod(pid,m){
   const p=prop(pid),before=p.method;if(before===m)return ok();p.method=m;if(before==='none')clearAutoNoBill(pid);
   return ok(`${METHODS[m]}. Applies to months you save from now.`,()=>{p.method=before;});
 }
-export function addRoom(pid,name,start,flat_id){
-  const n=(name||'').trim();if(!n)return fail('Enter a name');
-  const rm={id:uid('R'),name:n,start:+start||0},p=prop(pid);if(flat_id)rm.flat_id=flat_id;p.rooms.push(rm);if(p.rooms.length>1&&p.type!=='Rooms'){p.type='Rooms';wrapRooms(p);}
-  return ok(`${n} added`,()=>{p.rooms=p.rooms.filter(x=>x!==rm);});
-}
-export const roomHasHistory=rid=>Object.values(S().months).some(m=>m.meter&&m.meter[rid]!=null)||S().tenants.some(t=>t.room_id===rid);
-export function removeRoom(pid,rid){
-  if(roomHasHistory(rid))return fail('This room has tenants or readings. Archive it instead.');
-  const p=prop(pid),i=p.rooms.findIndex(r=>r.id===rid),rm=p.rooms[i];p.rooms.splice(i,1);
-  return ok(`${rm.name} removed`,()=>{p.rooms.splice(i,0,rm);});
-}
 export function replaceMeter(rid,oldR,newR){
   if(oldR===''||newR===''||oldR==null||newR==null)return fail('Enter both readings');
-  const k=openMonth(roomProp(rid).id),used=Math.max(0,+oldR-meterOpen(rid,k));S().meterStarts[rid+'|'+k]=+newR-used;
+  const k=openMonth(C.propOfMeter(rid).id),used=Math.max(0,+oldR-meterOpen(rid,k));S().meterStarts[rid+'|'+k]=+newR-used;
   return ok(`Meter change saved. ${used} units from the old meter carried over.`);
 }
 export function archiveProp(pid){
@@ -194,12 +210,28 @@ export function saveMoveIn(f){
   if(!placeOk(f.property_id,f.room_id))return fail('Pick a flat or room');
   const ph=phoneIn(f.phone);if(ph===null)return fail(PHONE_ERR);
   const t={id:uid('T'),name:n,phone:ph,property_id:f.property_id,room_id:f.room_id,rents:[{from:d.slice(0,7),amount:rent}],due_day:+f.due_day||5,deposit:+f.deposit||0,depositWith:f.depositWith,moveIn:d,moveOut:null,rentAdvance:!!f.rentAdvance,firstMode:f.firstMode};
-  const mid=meterOf(t.room_id),covered=mid===t.room_id?[t.room_id]:roomsOfFlat(mid).map(r=>r.id);
-  if(f.meter!==''&&f.meter!=null&&!covered.some(rid=>occupants(rid,d.slice(0,7)).length))S().meterStarts[mid+'|'+d.slice(0,7)]=+f.meter;
+  if(f.agree){const a=agreementDates(f);if(!a.ok)return a;t.agreement={start:a.start,end:a.end};}
+  const mid=meterOf(t.room_id),p=prop(t.property_id),covered=mid?subtreeIds(p,mid):[];
+  if(mid&&f.meter!==''&&f.meter!=null&&!covered.some(rid=>occupants(rid,d.slice(0,7)).length))S().meterStarts[mid+'|'+d.slice(0,7)]=+f.meter;
   S().tenants.push(t);return ok(`${n} moved in`,()=>{C.S.tenants=C.S.tenants.filter(x=>x!==t);},{id:t.id});
 }
 export const canDeleteTenant=tid=>!Object.values(S().months).some(r=>(r.bills||{})[tid]||(r.paid||{})[tid]||(r.sent||{})[tid])&&!(tenant(tid).advances||[]).length;
 const placeOk=(pid,rid)=>{const p=prop(pid);return !!p&&C.liveRooms(p).some(r=>r.id===rid);};
+// End date from either a typed end date or a duration in months (end = day before the same date n months later).
+export function agreementDates({agStart,agMode,agEnd,agMonths,moveIn}){
+  const start=agStart||moveIn;if(!start)return fail('Pick the agreement start date');
+  let end=agEnd;
+  if(agMode==='months'){const n=+agMonths;if(!(n>0))return fail('Enter the agreement duration in months');
+    const [y,m,dd]=start.split('-').map(Number),last=new Date(y,m-1+n+1,0).getDate(),x=new Date(y,m-1+n,Math.min(dd,last));x.setDate(x.getDate()-1);end=C.iso(x);}
+  if(!end)return fail('Pick the agreement end date');if(end<=start)return fail('Agreement end must be after the start');
+  return {ok:true,start,end};
+}
+export function setAgreement(tid,f){
+  const t=tenant(tid),was=t.agreement;
+  if(!f){delete t.agreement;return ok('Agreement removed',()=>{t.agreement=was;});}
+  const a=agreementDates(f);if(!a.ok)return a;t.agreement={start:a.start,end:a.end};
+  return ok(`Agreement saved: ends ${dayMonYr(a.end)}`,()=>{t.agreement=was;});
+}
 export function archiveTenant(tid,on){const t=tenant(tid);t.archived=on;return ok(on?`${t.name} archived`:`${t.name} restored`,()=>{t.archived=!on;});}
 export function changeRoom(tid,rid){
   const t=tenant(tid),was=t.room_id;if(was===rid)return ok();if(!placeOk(t.property_id,rid))return fail('Pick a flat or room');t.room_id=rid;
@@ -229,7 +261,7 @@ export function saveRent(tid,amount,from){
 }
 export function saveMoveOut(tid,d,lastMode,meter){
   const t=tenant(tid);if(!d)return fail('Pick the last day');
-  t.moveOut=d;t.lastMode=lastMode;if(meter!==''&&meter!=null&&!peek(d.slice(0,7))?.saved[t.property_id])rec(d.slice(0,7)).meter[meterOf(t.room_id)]=+meter;
+  t.moveOut=d;t.lastMode=lastMode;if(meter!==''&&meter!=null&&!peek(d.slice(0,7))?.saved[t.property_id]){const mid=meterOf(t.room_id);if(mid)rec(d.slice(0,7)).meter[mid]=+meter;}
   return ok(`${first(t.name)} moves out on ${dayMon(d)}`,()=>{t.moveOut=null;});
 }
 export function cancelMoveOut(tid){const t=tenant(tid),d=t.moveOut;t.moveOut=null;return ok('Move out cancelled',()=>{t.moveOut=d;});}
@@ -262,6 +294,6 @@ export function delExpense(id){
 export const isBackup=d=>!!(d&&d.months&&d.tenants&&d.owners&&d.properties);
 export function emptyState(){
   return {owners:[],properties:[],tenants:[],expenses:[],payouts:[],meterStarts:{},
-    settings:{template:C.DEFAULT_TEMPLATE,reminder:C.DEFAULT_REMINDER,remindDue:true,remind7:true,autoBackup:false,lastBackup:null,prorate:'full'},months:{}};
+    settings:{template:C.DEFAULT_TEMPLATE,reminder:C.DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full'},months:{}};
 }
 export {baseRent,nextKey,dayMonYr};

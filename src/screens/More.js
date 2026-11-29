@@ -59,6 +59,7 @@ export function More({scrollRef,bottomInset}){
       <Item a="Bill and reminder messages" b="What tenants see on WhatsApp" on={()=>ctx.go('template')}/>
       <Sw s={s} setOpt={setOpt} id="remindDue" a="Reminder on the due day" b={'"Rent due today: 3 tenants" at 9 AM'} on={v=>remindToggle('remindDue',v)}/>
       <Sw s={s} setOpt={setOpt} id="remind7" a="Reminder 7 days after" b={'"Deepak Rao still has not paid" at 9 AM'} on={v=>remindToggle('remind7',v)}/>
+      <Sw s={s} setOpt={setOpt} id="remindAgree" a="Reminder before an agreement ends" b="30 days before the end date, at 9 AM" on={v=>remindToggle('remindAgree',v)}/>
       <View style={{padding:16}}><T v="name">Rent when moving in or out mid-month</T><T v="small" style={{marginBottom:8}}>Default choice. You can still change it each time.</T>
         <Seg options={[['full','Full month'],['days','Only days stayed']]} value={s.prorate} onChange={v=>{setOpt('prorate',v);ctx.toast('Saved');}}/></View></Card>
     <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.0</T>

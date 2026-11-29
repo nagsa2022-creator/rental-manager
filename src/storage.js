@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { DEFAULT_REMINDER, DEFAULT_TEMPLATE } from './logic/core';
-import { wrapRooms } from './logic/actions';
+import { upgradeProp } from './logic/actions';
 
 const db=SQLite.openDatabaseSync('rental.db');
 
@@ -20,11 +20,11 @@ export function initDb(){
 // Fills in settings added in later versions, so old backups and old installs keep working.
 export function upgradeData(s){
   s.settings=s.settings||{};
-  const d={template:DEFAULT_TEMPLATE,reminder:DEFAULT_REMINDER,remindDue:true,remind7:true,autoBackup:false,lastBackup:null,prorate:'full'};
+  const d={template:DEFAULT_TEMPLATE,reminder:DEFAULT_REMINDER,remindDue:true,remind7:true,remindAgree:true,autoBackup:false,lastBackup:null,prorate:'full'};
   Object.keys(d).forEach(k=>{if(s.settings[k]===undefined)s.settings[k]=d[k];});
   ['owners','properties','tenants','expenses','payouts'].forEach(k=>{s[k]=s[k]||[];});
   s.meterStarts=s.meterStarts||{};s.months=s.months||{};
-  s.properties.forEach(wrapRooms);
+  s.properties.forEach(upgradeProp);
   return s;
 }
 

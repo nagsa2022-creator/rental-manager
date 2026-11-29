@@ -18,12 +18,24 @@ function RentChoice({base,date,isIn,value,onChange}){
 const roomOptions=pid=>{const k=C.thisMonth();return C.liveRooms(C.prop(pid)).map(rm=>{const occ=C.occupants(rm.id,k);
   return [rm.id,C.roomLabel(rm.id)+(occ.length?' (shared with '+occ.map(t=>C.first(t.name)).join(', ')+')':' (vacant)')];});};
 
+const YESNO=[['yes','Yes'],['no','No']];
+function AgreeFields({f,set}){
+  const a=A.agreementDates({...f,moveIn:f.moveIn});
+  return <View>
+    <DateField label="Agreement start" value={f.agStart||f.moveIn} onChange={set('agStart')}/>
+    <View style={{marginBottom:14}}><Lbl>Agreement end</Lbl><Seg options={[['months','Duration (months)'],['end','End date']]} value={f.agMode} onChange={set('agMode')}/></View>
+    {f.agMode==='months'?<Field label="Duration in months" keyboard="num" placeholder="e.g. 11" value={f.agMonths} onChangeText={set('agMonths')}/>
+      :<DateField label="End date" value={f.agEnd} onChange={set('agEnd')}/>}
+    {a.ok?<T v="small" style={{marginTop:-6,marginBottom:14}}>Ends on {C.dayMonYr(a.end)}. You get a reminder 30 days before.</T>:null}</View>;
+}
+const agreeBlank={agStart:'',agMode:'months',agMonths:'11',agEnd:''};
+
 const firstRoom=pid=>{const p=pid&&C.prop(pid);if(!p)return;const rs=C.liveRooms(p),k=C.thisMonth();return (rs.find(rm=>!C.occupants(rm.id,k).length)||rs[0])?.id;};
 
 export function MoveIn({pid,rid,onDone,cancel=true}){
   const ctx=useApp(),ps=C.activeProps();
   const p0=pid||ps[0]?.id;
-  const [f,setF]=useState({name:'',phone:'',property_id:p0,room_id:rid||firstRoom(p0),rent:'',due_day:'5',rentAdvance:false,moveIn:C.TODAY_ISO,firstMode:C.S.settings.prorate,meter:'',deposit:'',depositWith:'me'});
+  const [f,setF]=useState({name:'',phone:'',property_id:p0,room_id:rid||firstRoom(p0),rent:'',due_day:'5',rentAdvance:false,moveIn:C.TODAY_ISO,firstMode:C.S.settings.prorate,meter:'',deposit:'',depositWith:'me',agree:false,...agreeBlank});
   const set=k=>v=>setF(x=>({...x,[k]:v}));
   if(!p0)return <View><H3>Move a tenant in</H3><T c="muted">Add a property first.</T></View>;
   const noRoom=!roomOptions(f.property_id).length;
@@ -38,9 +50,11 @@ export function MoveIn({pid,rid,onDone,cancel=true}){
     <Check plain checked={f.rentAdvance} onToggle={()=>set('rentAdvance')(!f.rentAdvance)} label="Rent paid in advance" sub="Paying on the due day covers the current month, not the previous one"/>
     <DateField label="Move-in date" value={f.moveIn} onChange={set('moveIn')}/>
     <View style={{marginBottom:14}}>{+f.rent?<RentChoice base={+f.rent} date={f.moveIn} isIn value={f.firstMode} onChange={set('firstMode')}/>:<T v="small">Enter the rent to see the first month's amount</T>}</View>
-    <Field label="Meter reading on move-in day (optional)" keyboard="num" placeholder="Leave empty to use last month's reading" value={f.meter} onChangeText={set('meter')}/>
+    {f.room_id&&C.meterOf(f.room_id)?<Field label="Meter reading on move-in day (optional)" keyboard="num" placeholder="Leave empty to use last month's reading" value={f.meter} onChangeText={set('meter')}/>:null}
     <Row gap={10} align="flex-start"><Field style={{flex:1}} label="Deposit" keyboard="num" value={f.deposit} onChangeText={set('deposit')}/>
       <View style={{flex:1}}><Lbl>Who holds it?</Lbl><Seg options={[['me','Me'],['owner','Owner']]} value={f.depositWith} onChange={set('depositWith')}/></View></Row>
+    <View style={{marginBottom:14}}><Lbl>Rent agreement?</Lbl><Seg options={YESNO} value={f.agree?'yes':'no'} onChange={v=>set('agree')(v==='yes')}/></View>
+    {f.agree?<AgreeFields f={f} set={set}/>:null}
     {cancel?<SheetBtns ok="Move in" onOk={submit}/>:<Btn title="Move in" onPress={submit}/>}</View>;
 }
 
@@ -52,7 +66,7 @@ export function Tenants({scrollRef,bottomInset}){
     {C.activeProps().map(p=>{const ts=C.S.tenants.filter(t=>t.property_id===p.id&&C.inMonth(t,k));
       return <View key={p.id}><Section>{p.name}</Section><Card flush>
         {ts.map(t=><ListItem key={t.id} onPress={()=>ctx.go('tenant',t.id)} right={<Row gap={8}><Badge b={C.badge(t.id,k)}/><Chev/></Row>}>
-          <Row justify="flex-start" style={{flexWrap:'wrap'}}><T v="name">{t.name}</T>{t.rentAdvance?<Tag c="blue">Rent in advance</Tag>:null}{t.moveOut?<Tag>Moving out {C.dayMon(t.moveOut)}</Tag>:null}</Row>
+          <Row justify="flex-start" style={{flexWrap:'wrap'}}><T v="name">{t.name}</T>{t.rentAdvance?<Tag c="blue">Rent in advance</Tag>:null}{t.moveOut?<Tag>Moving out {C.dayMon(t.moveOut)}</Tag>:null}{C.agreeSoon(t)?<Tag c="orange">Agreement ends soon</Tag>:null}</Row>
           <T v="small">{p.type==='Rooms'?C.roomLabel(t.room_id)+' \u00B7 ':''}Rent {C.fmt(C.baseRent(t,k))}</T></ListItem>)}
         {C.liveRooms(p).filter(rm=>!C.occupants(rm.id,k).length).map(rm=><ListItem key={rm.id} onPress={()=>moveIn(p.id,rm.id)} right={<Badge b={{text:'Vacant',kind:'grey'}}/>}>
           <T v="name" c="muted">{p.type==='Rooms'?C.roomLabel(rm.id):'Whole property'}</T><T v="small">Vacant {'\u00B7'} tap to move a tenant in</T></ListItem>)}</Card></View>;})}
@@ -82,6 +96,7 @@ export function Tenant({params:tid,scrollRef,bottomInset}){
       <Check plain checked={!!t.rentAdvance} onToggle={()=>{t.rentAdvance=!t.rentAdvance;saved();}} label="Rent paid in advance" sub="Paying on the due day covers the current month"/>
       {!gone&&C.prop(t.property_id).type==='Rooms'?<Select label="Flat or room" options={roomOptions(t.property_id)} value={t.room_id} onChange={rid=>ctx.run(A.changeRoom(tid,rid))}/>:null}
       <Line l="Moved in" lc="muted" r={C.dayMonYr(t.moveIn)}/></Card>
+    <AgreementCard t={t} gone={gone}/>
     <Card><Row><T v="name" style={{fontSize:15}}>Rent</T>{gone?null:<Link title="Change rent" onPress={()=>ctx.sheet(<ChangeRent tid={tid}/>)}/>}</Row>
       {t.rents.slice().reverse().map((r,i)=><Line key={r.from} l={'From '+C.monthLong(r.from)} lc="muted" r={<T style={{fontSize:15,fontWeight:i?'400':'700'}}>{C.fmt(r.amount)}</T>}/>)}</Card>
     <Card><T v="name" style={{fontSize:15}}>Security deposit: {C.fmt(t.deposit)}</T>
@@ -109,6 +124,21 @@ export function Tenant({params:tid,scrollRef,bottomInset}){
   </Page>;
 }
 
+function AgreementCard({t,gone}){
+  const ctx=useApp(),a=t.agreement,d=C.agreeDays(t);
+  return <Card><Row><T v="name" style={{fontSize:15}}>Agreement</T>{gone?null:<Link title={a?'Change':'+ Add agreement'} onPress={()=>ctx.sheet(<Agreement tid={t.id}/>)}/>}</Row>
+    {a?<View style={{marginTop:6}}>{C.agreeSoon(t)?<View style={{flexDirection:'row',marginBottom:4}}><Tag c="orange">Agreement ends soon</Tag></View>:null}
+      <Line l="Start" lc="muted" r={C.dayMonYr(a.start)}/><Line l="End" lc="muted" r={<T style={{fontSize:15}} c={d<0?'muted':d<=30?'orange':null}>{C.dayMonYr(a.end)}{d<0?' (ended)':''}</T>}/></View>
+      :<T v="small" style={{marginTop:6}}>No agreement</T>}</Card>;
+}
+function Agreement({tid}){
+  const ctx=useApp(),t=C.tenant(tid),a=t.agreement;
+  const [f,setF]=useState(a?{agStart:a.start,agMode:'end',agMonths:'11',agEnd:a.end,moveIn:t.moveIn}:{...agreeBlank,moveIn:t.moveIn});const set=k=>v=>setF(x=>({...x,[k]:v}));
+  return <View><H3 sub={C.place(t)}>Agreement for {C.first(t.name)}</H3>
+    <AgreeFields f={f} set={set}/>
+    <SheetBtns ok="Save agreement" onOk={()=>ctx.run(A.setAgreement(tid,f))}/>
+    {a?<View style={{marginTop:10}}><Btn kind="danger" title="Remove agreement" onPress={()=>ctx.run(A.setAgreement(tid,null))}/></View>:null}</View>;
+}
 function Advance({tid,sign}){
   const ctx=useApp(),t=C.tenant(tid),r=C.baseRent(t,C.thisMonth()),left=C.advanceLeft(tid);
   const [f,setF]=useState({amt:sign<0?String(left):'',date:C.TODAY_ISO,note:''});const set=k=>v=>setF(x=>({...x,[k]:v}));
@@ -134,7 +164,7 @@ function MoveOut({tid}){
   return <View><H3 sub={C.place(t)}>Move out {t.name}</H3>
     <DateField label="Last day" value={d} onChange={setD}/>
     <View style={{marginBottom:14}}><RentChoice base={C.baseRent(t,d.slice(0,7))} date={d} value={mode} onChange={setMode}/></View>
-    <Field label="Final meter reading (optional)" keyboard="num" placeholder={'Last: '+C.meterOpen(C.meterOf(t.room_id),C.TODAY_ISO.slice(0,7))} value={m} onChangeText={setM}/>
+    {C.meterOf(t.room_id)?<Field label="Final meter reading (optional)" keyboard="num" placeholder={'Last: '+C.meterOpen(C.meterOf(t.room_id),C.TODAY_ISO.slice(0,7))} value={m} onChangeText={setM}/>:null}
     <T v="small" style={{marginBottom:12}}>The final month's bill is made when you save that month's readings. After the last day the room shows as vacant.</T>
     <SheetBtns ok="Confirm move out" onOk={()=>ctx.run(A.saveMoveOut(tid,d,mode,m))}/></View>;
 }

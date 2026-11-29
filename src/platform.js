@@ -46,7 +46,7 @@ export async function writeToFolder(dirUri,name,text){
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:false,shouldSetBadge:false})});
 const at9=(k,day)=>{const [y,m]=k.split('-').map(Number);return new Date(y,m-1,day,9,0,0);};
-// What to remind about: due day (grouped) and 7 days after for unpaid bills. Both at 9 AM.
+// What to remind about: due day (grouped), 7 days after for unpaid bills, and 30 days before an agreement ends. All at 9 AM.
 export function reminderPlan(){
   const S=C.S,now=new Date(),out=[];if(!S)return out;
   if(S.settings.remindDue){
@@ -61,6 +61,11 @@ export function reminderPlan(){
     const left=C.dueLeft(t.id,k);if(!(left>0))return;
     const d=at9(k,t.due_day+7);if(d>now)out.push({date:d,title:`${t.name} still has not paid`,body:`${C.fmt(left)} for ${C.monthLong(k)}`});
   }));
+  if(S.settings.remindAgree)S.tenants.forEach(t=>{
+    if(!t.agreement||(t.moveOut&&t.moveOut<=t.agreement.end))return;
+    const [y,m,dd]=t.agreement.end.split('-').map(Number),d=new Date(y,m-1,dd-30,9,0,0);
+    if(d>now)out.push({date:d,title:`Agreement ends soon: ${t.name}`,body:`${C.place(t)} \u00B7 ends ${C.dayMonYr(t.agreement.end)}`});
+  });
   return out;
 }
 let timer=null;

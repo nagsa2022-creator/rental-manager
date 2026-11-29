@@ -6,12 +6,12 @@ import { useApp } from '../ui/ctx';
 import { COL } from '../ui/theme';
 import { T, Card, Btn, Link, EditField, Line, Gap } from '../ui/kit';
 import { OwnerForm } from './Owners';
-import { PropertyForm } from './Properties';
+import { PropertyForm, PlaceTree, usesMeters } from './Properties';
 import { MoveIn } from './Tenants';
 import { restoreFlow } from './More';
 import { askNotificationPermission } from '../platform';
 
-const STEPS=['Add an owner','Add a property','Set meter readings','Add tenants'];
+const STEPS=['Add an owner','Add a property','Places and meters','Add tenants'];
 
 // Shown when going Back to a step that is already done, so Save is not pressed twice.
 const Done=({text,next})=><View><Line l={text} lc="green"/><Gap/><Btn title="Next" onPress={next}/></View>;
@@ -33,9 +33,9 @@ export default function Setup({onDone}){
   const body=[null,
     C.S.owners.length?<Done text={'Owner added: '+C.S.owners.map(o=>o.name).join(', ')} next={next}/>:<OwnerForm cancel={false} ok="Save owner" onDone={next}/>,
     pid&&C.prop(pid)?<Done text={'Property added: '+C.prop(pid).name} next={next}/>:<PropertyForm cancel={false} onDone={id=>{setPid(id);next();}}/>,
-    p?<View><T c="muted" style={{marginBottom:12}}>Today's reading on each meter of {p.name}.</T>
-      {p.method==='none'||p.method==='whole'?<T v="small" style={{marginBottom:12}}>No sub-meters to set for this property.</T>
-        :C.meters(p).map(m=><EditField key={m.id} label={C.meterLabel(m)} keyboard="num" value={m.start} onSave={v=>{m.start=+v||0;ctx.persist();}}/>)}
+    p?<View>{p.type==='Rooms'?<><T c="muted" style={{marginBottom:12}}>Add the floors, flats and rooms of {p.name}. Tap Settings on each one to set its meter and today's reading.</T><PlaceTree pid={p.id}/></>
+      :usesMeters(p.method)&&p.rooms[0]?<EditField label="Sub-meter reading today" keyboard="num" value={p.rooms[0].start} onSave={v=>{p.rooms[0].start=+v||0;ctx.persist();}}/>
+      :<T v="small" style={{marginBottom:12}}>No sub-meter to set for this property.</T>}
       <Btn title="Next" onPress={next}/></View>:<T c="muted">No property yet.</T>,
     <View>{C.S.tenants.length?<Card>{C.S.tenants.map(t=><Line key={t.id} l={t.name} r={C.place(t)} rc="muted"/>)}</Card>:null}
       <MoveIn key={n} cancel={false} pid={pid} onDone={()=>setN(x=>x+1)}/><Gap/>

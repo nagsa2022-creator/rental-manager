@@ -41,20 +41,62 @@ const owner=id=>S.owners.find(o=>o.id===id);
 const prop=id=>S.properties.find(p=>p.id===id);
 const tenant=id=>S.tenants.find(t=>t.id===id);
 const room=rid=>{for(const p of S.properties){const r=p.rooms.find(x=>x.id===rid);if(r)return r;}};
-const flat=fid=>{for(const p of S.properties){const f=(p.flats||[]).find(x=>x.id===fid);if(f)return f;}};
-const liveRooms=p=>p.rooms.filter(r=>!r.archived&&!(r.flat_id&&(p.flats||[]).find(f=>f.id===r.flat_id)?.archived));
-// A group is one block of the bill split: a flat (with its rooms) or, for older/single properties, one room.
-// shared = rooms under one flat meter (split equally); byRoom = each room has its own meter.
-function groups(p){
-  const rs=liveRooms(p),fl=(p.flats||[]).filter(f=>!f.archived);
-  return [...fl.map(f=>({f,rooms:rs.filter(r=>r.flat_id===f.id),shared:!!f.byRooms&&!f.roomMeters,byRoom:!!f.byRooms&&!!f.roomMeters})),
-    ...rs.filter(r=>!r.flat_id).map(r=>({rooms:[r]}))].filter(g=>!g.f||g.f.byRooms||g.rooms.length);
+// Multiple-unit properties keep every floor, flat and room in p.rooms as a tree (parent = id of the node above).
+// Older data has no kind/parent/meter: each room is then a sub-metered unit directly under the property.
+const COMMON='~c';
+const kindOf=n=>n.kind||'flat';
+const parentOf=n=>n.parent||null;
+const meterType=n=>n.meter||'sub';
+const nodeAt=(p,id)=>p.rooms.find(r=>r.id===id);
+const dead=(p,n)=>!!n&&(n.archived||dead(p,parentOf(n)&&nodeAt(p,parentOf(n))));
+const kids=(p,id)=>p.rooms.filter(r=>parentOf(r)===id&&!r.archived);
+const isLeaf=(p,n)=>n!==p&&kindOf(n)!=='floor'&&!kids(p,n.id).length;
+const liveRooms=p=>p.rooms.filter(r=>!dead(p,r)&&isLeaf(p,r));
+const below=(p,id)=>kids(p,id).flatMap(c=>[c,...below(p,c.id)]);
+const pathOf=(p,n)=>n?[...pathOf(p,parentOf(n)&&nodeAt(p,parentOf(n))),n]:[];
+const roomLabel=rid=>{const p=roomProp(rid);return p?pathOf(p,nodeAt(p,rid)).map(n=>n.name).join(' \u00B7 '):'';};
+const commonOf=id=>id+COMMON;
+const propOfMeter=id=>{const b=id.endsWith(COMMON)?id.slice(0,-COMMON.length):id;return prop(b)||roomProp(b);};
+const meterLabel=id=>{
+  if(id.endsWith(COMMON)){const b=id.slice(0,-COMMON.length);return (prop(b)?'Property':roomLabel(b))+' common area';}
+  return prop(id)?prop(id).name:roomLabel(id);
+};
+// The bill roots: the property's main meter (only when something hangs off it), plus any floor/flat/room with its own main meter.
+const roots=p=>[...(rootKids(p,p).length?[p]:[]),...p.rooms.filter(n=>!dead(p,n)&&meterType(n)==='main'&&n.kind)];
+const rootKids=(p,r)=>kids(p,r===p?null:r.id).filter(c=>!(c.kind&&meterType(c)==='main'));
+const methodOf=n=>n.method||'split';
+// Places without their own main meter follow the bill they are part of.
+const methodAt=(p,n)=>n===p||(n.kind&&meterType(n)==='main')?methodOf(n):methodAt(p,parentOf(n)?nodeAt(p,parentOf(n)):p);
+const rateOf=(p,n)=>+(n.rate||p.rate)||0;
+const billable=p=>roots(p).some(r=>methodOf(r)!=='none');
+// Readings a month needs, in screen order. Stops below a level billed as 'whole' or 'none'.
+function readingPlan(p,k){
+  const occAt=n=>tenantsUnder(p,n,k).length>0;
+  return roots(p).map(r=>{
+    const list=[],walk=(n,depth)=>{
+      const m=methodAt(p,n);if(m==='none'||m==='whole')return;
+      if(n.common)list.push({id:commonOf(n.id),depth,common:true,occ:occAt(n)});
+      rootKids(p,n).forEach(c=>{
+        if(meterType(c)==='sub')list.push({id:c.id,depth,occ:occAt(c)});
+        if(!isLeaf(p,c))walk(c,depth+1);
+      });
+    };
+    walk(r,0);
+    const root=r===p?p.id:r.id,needMain=methodOf(r)!=='none'&&methodOf(r)!=='whole'&&(r!==p&&isLeaf(p,r)?methodOf(r)==='rate'&&occAt(r):rootKids(p,r).some(c=>occAt(c)&&measured(p,c)===null));
+    return {id:root,node:r,method:methodOf(r),meters:list,needMain};
+  });
 }
-const groupMeters=g=>g.shared?[g.f]:g.rooms;
-const meters=p=>groups(p).flatMap(groupMeters);
-const meterOf=rid=>{const r=room(rid),f=r&&r.flat_id&&flat(r.flat_id);return f&&f.byRooms&&!f.roomMeters?f.id:rid;};
-const meterLabel=m=>room(m.id)?roomLabel(m.id):m.name;
-const roomLabel=rid=>{const r=room(rid);if(!r)return '';const f=r.flat_id&&flat(r.flat_id);return f?(f.byRooms?f.name+' \u00B7 '+r.name:f.name):r.name;};
+// Whether a place's units can be worked out from meters (its own, or all the meters inside it).
+function measured(p,n,units){
+  units=units||(()=>0);
+  if(meterType(n)==='sub')return units(n.id);
+  if(isLeaf(p,n)||!['split','rate'].includes(methodAt(p,n)))return null;
+  let sum=n.common?units(commonOf(n.id)):0;
+  for(const c of rootKids(p,n)){const u=measured(p,c,units);if(u===null)return null;sum+=u;}
+  return sum;
+}
+const tenantsUnder=(p,n,k)=>isLeaf(p,n)?occupants(n.id,k):rootKids(p,n).flatMap(c=>tenantsUnder(p,c,k));
+const meterOf=rid=>{const p=roomProp(rid);let n=p&&nodeAt(p,rid);while(n){if(meterType(n)==='sub')return n.id;if(meterType(n)==='main')return null;n=parentOf(n)&&nodeAt(p,parentOf(n));}return null;};
 const activeProps=()=>S.properties.filter(p=>!p.archived);
 const activeOwners=()=>S.owners.filter(o=>!o.archived);
 const place=t=>prop(t.property_id).name+(prop(t.property_id).type!=='Flat'?' \u00B7 '+roomLabel(t.room_id):'');
@@ -84,43 +126,61 @@ function lastReading(field,id,k,start){
   for(let i=0;i<48;i++){const r=peek(p);if(r&&r[field][id]!=null)return r[field][id];p=prevKey(p);}
   return start;
 }
-const meterOpen=(id,k)=>S.meterStarts[id+'|'+k]??lastReading('meter',id,k,(room(id)||flat(id)).start);
-const mainOpen=(pid,k)=>lastReading('main',pid,k,prop(pid).mainStart);
+const startOf=id=>{
+  if(id.endsWith(COMMON)){const b=id.slice(0,-COMMON.length);return +(prop(b)||room(b)).commonStart||0;}
+  return +room(id).start||0;
+};
+const meterOpen=(id,k)=>S.meterStarts[id+'|'+k]??lastReading('meter',id,k,startOf(id));
+const mainOpen=(id,k)=>lastReading('main',id,k,prop(id)?prop(id).mainStart:+room(id).mainStart||0);
 
+// Splits each bill down the tree. At every level: common area is shared equally by the occupied places
+// directly below; the rest goes by units (places without a sub-meter share the leftover units equally).
 function elecShares(pid,k,src){
-  const p=prop(pid);src=src||peek(k);const out={},info={};
-  const units=m=>{const c=src.meter[m.id];return c==null?0:Math.max(0,c-meterOpen(m.id,k));};
-  const occN=rm=>occupants(rm.id,k).length;
-  const gs=groups(p).map(g=>({...g,occ:g.rooms.filter(occN)}));
-  gs.forEach(g=>{
-    groupMeters(g).forEach(m=>info[m.id]={units:units(m),amount:0,vacant:g.shared?!g.occ.length:!occN(m)});
-    g.units=groupMeters(g).reduce((s,m)=>s+units(m),0);
-    if(g.f)info[g.f.id]={...(info[g.f.id]||{}),units:g.units,amount:0,vacant:!g.occ.length};
-    if(g.shared)g.rooms.forEach(rm=>info[rm.id]={units:g.units,amount:0,vacant:!occN(rm)});
-  });
+  const p=prop(pid);src=src||peek(k);const out={},info={};let paid=0;
+  const units=id=>{const c=src.meter[id];return c==null?0:Math.max(0,c-meterOpen(id,k));};
   const spread=(list,a)=>list.forEach((t,i)=>out[t.id]=i<list.length-1?Math.round(a/list.length):a-Math.round(a/list.length)*(list.length-1));
   const share=(list,amt,w)=>{const tot=list.reduce((s,x)=>s+w(x),0);let given=0;
     return list.map((x,i)=>{const a=i<list.length-1?Math.round(tot?amt*w(x)/tot:amt/list.length):amt-given;given+=a;return {a,pct:tot?w(x)/tot*100:100/list.length};});};
-  const occG=gs.filter(g=>g.occ.length);
-  if(p.method==='none')return {out,info};
-  if(p.method==='whole'){spread(occG.flatMap(g=>g.occ.flatMap(rm=>occupants(rm.id,k))),+src.bill[pid]||0);return {out,info};}
-  const rateOf=rm=>Math.round(units(rm)*p.rate);
-  const top=p.method==='split'?share(occG,+src.bill[pid]||0,g=>g.units)
-    :occG.map(g=>({a:g.byRoom?g.occ.reduce((s,rm)=>s+rateOf(rm),0):Math.round(g.units*p.rate)}));
-  occG.forEach((g,gi)=>{
-    const {a,pct}=top[gi];
-    if(g.f)Object.assign(info[g.f.id],{amount:a,pct});
-    const parts=!g.f?[{a,pct}]:g.byRoom&&p.method==='rate'?g.occ.map(rm=>({a:rateOf(rm)})):share(g.occ,a,g.byRoom?units:()=>1);
-    g.occ.forEach((rm,i)=>{info[rm.id].amount=parts[i].a;info[rm.id].pct=parts[i].pct;spread(occupants(rm.id,k),parts[i].a);});
+  const occ=n=>tenantsUnder(p,n,k);
+  function alloc(n,amount,U){
+    const method=methodAt(p,n),rate=rateOf(p,n);
+    if(isLeaf(p,n)){spread(occupants(n.id,k),amount);return;}
+    if(method==='none')return;
+    if(method==='whole'){spread(occ(n),amount);return;}
+    const all=rootKids(p,n),live=all.filter(c=>occ(c).length);
+    const ms=new Map(all.map(c=>[c,measured(p,c,units)]));
+    all.forEach(c=>{if(!live.includes(c))info[c.id]={units:ms.get(c)??0,amount:0,vacant:true};});
+    if(!live.length)return;
+    const cid=commonOf(n===p?p.id:n.id),com=n.common?units(cid):0;
+    const subAll=all.reduce((s,c)=>s+(ms.get(c)??0),0),noSub=live.filter(c=>ms.get(c)===null);
+    const left=noSub.length?Math.max(0,(U||0)-com-subAll)/noSub.length:0;
+    const w=c=>ms.get(c)??left;
+    let comCost,base;
+    if(method==='rate'){comCost=Math.round(com*rate);base=live.map(c=>({a:Math.round(w(c)*rate)}));}
+    else{const den=com+live.reduce((s,c)=>s+w(c),0);comCost=den?Math.round(amount*com/den):0;base=share(live,amount-comCost,w);}
+    const comParts=share(live,comCost,()=>1);
+    if(n.common)info[cid]={units:com,amount:comCost};
+    live.forEach((c,i)=>{
+      const a=base[i].a+comParts[i].a,pct=comCost?(amount?a/amount*100:0):base[i].pct;
+      info[c.id]={units:w(c),amount:a,pct,common:comParts[i].a,vacant:false};
+      alloc(c,a,w(c));
+    });
+  }
+  readingPlan(p,k).forEach(rp=>{
+    const r=rp.node,bill=+src.bill[rp.id]||0,U=src.main[rp.id]!=null?Math.max(0,src.main[rp.id]-mainOpen(rp.id,k)):null;
+    const before=Object.values(out).reduce((s,a)=>s+a,0);
+    if(r!==p&&isLeaf(p,r)){const a=rp.method==='rate'?Math.round((U||0)*rateOf(p,r)):rp.method==='none'?0:bill;spread(occupants(r.id,k),a);info[r.id]={units:U||0,amount:a};}
+    else alloc(r,bill,U);
+    const charged=Object.values(out).reduce((s,a)=>s+a,0)-before;
+    paid+=rp.method==='rate'&&!bill?charged:bill;
   });
-  return {out,info};
+  return {out,info,paid};
 }
 function freeze(pid,k){
   const r=rec(k),p=prop(pid),sh=elecShares(pid,k,r);
   Object.keys(r.bills).forEach(tid=>{if(tenant(tid).property_id===pid)delete r.bills[tid];});
   S.tenants.filter(t=>t.property_id===pid&&inMonth(t,k)).forEach(t=>{r.bills[t.id]={rent:rentFor(t,k),elec:sh.out[t.id]||0,units:sh.info[t.room_id]?.units||0};});
-  const charged=Object.values(sh.out).reduce((s,a)=>s+a,0);
-  r.elecPaid[pid]=p.method==='rate'&&!(+r.bill[pid])?charged:(+r.bill[pid]||0);
+  r.elecPaid[pid]=sh.paid;
 }
 
 const expensesIn=(k,pid)=>S.expenses.filter(e=>e.date.startsWith(k)&&(!pid||e.pid===pid));
@@ -184,7 +244,7 @@ function propMonth(pid,k){
 
 const thisMonth=()=>key(TODAY.getFullYear(),TODAY.getMonth());
 const openMonth=pid=>{const k=thisMonth();return peek(k)?.saved[pid]?nextKey(k):k;};
-const roomProp=rid=>S.properties.find(p=>p.rooms.some(r=>r.id===rid)||(p.flats||[]).some(f=>f.id===rid));
+const roomProp=rid=>S.properties.find(p=>p.rooms.some(r=>r.id===rid));
 const ownerAt=(p,k)=>((p.ownerHist||[]).find(h=>k<=h.until)||{id:p.owner_id}).id;
 function setOwner(p,oid){
   const was={id:p.owner_id,hist:JSON.stringify(p.ownerHist||[])},until=prevKey(openMonth(p.id));
@@ -193,7 +253,7 @@ function setOwner(p,oid){
 }
 function autoNoBill(k){
   if(k>thisMonth())return;
-  activeProps().filter(p=>p.method==='none').forEach(p=>{
+  activeProps().filter(p=>!billable(p)).forEach(p=>{
     if(!S.tenants.some(t=>t.property_id===p.id&&inMonth(t,k)))return;
     const r=rec(k);if(r.saved[p.id]===true||S.tenants.some(t=>t.property_id===p.id&&(r.sent[t.id]||r.paid[t.id])))return;
     r.saved[p.id]='auto';r.savedOn[p.id]=k+'-01';freeze(p.id,k);
@@ -239,6 +299,8 @@ function remindMessage(tid,k){
   const v={name:first(t.name),month:MONTHS[+k.split('-')[1]-1],year:k.slice(0,4),balance:fmt(dueLeft(tid,k)),upi:o.upi||'-'};
   return (S.settings.reminder||DEFAULT_REMINDER).replace(/\{(\w+)\}/g,(m,f)=>v[f]!=null?v[f]:m);
 }
+const agreeDays=t=>t.agreement?Math.round((new Date(t.agreement.end+'T00:00')-new Date(TODAY_ISO+'T00:00'))/86400000):null;
+const agreeSoon=t=>{const d=agreeDays(t);return d!=null&&d>=0&&d<=30&&!(t.moveOut&&t.moveOut<=t.agreement.end);};
 const remindedOn=tid=>peek(K())?.reminded?.[tid];
 
-export {meterLabel,flat,liveRooms,groups,groupMeters,meters,meterOf,roomLabel,S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};
+export {pathOf,methodAt,agreeDays,agreeSoon,COMMON,propOfMeter,kindOf,parentOf,meterType,nodeAt,dead,kids,isLeaf,below,roots,rootKids,methodOf,billable,readingPlan,measured,tenantsUnder,commonOf,meterLabel,liveRooms,meterOf,roomLabel,S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};
