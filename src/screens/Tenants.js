@@ -81,7 +81,7 @@ export function Tenants({scrollRef,bottomInset}){
   return <Page scrollRef={scrollRef} bottomInset={bottomInset} fab={()=>moveIn()}>
     <MonthBar/>
     <View style={st.search}><Feather name="search" size={16} color={COL.muted}/>
-      <TextInput value={q} onChangeText={setQ} placeholder="Search name, flat or phone" placeholderTextColor={COL.muted} style={{flex:1,color:COL.text,fontSize:fz(15),paddingVertical:8}}/>
+      <TextInput maxFontSizeMultiplier={1.3} value={q} onChangeText={setQ} placeholder="Search name, flat or phone" placeholderTextColor={COL.muted} style={{flex:1,color:COL.text,fontSize:fz(15),paddingVertical:8}}/>
       {q?<Pressable onPress={()=>setQ('')} hitSlop={8}><Feather name="x" size={16} color={COL.muted}/></Pressable>:null}</View>
     <Seg options={FILTERS} value={flt} onChange={setFlt}/>
     {groups.map(({p,ts,vac})=>{const vs=vac.map(rm=>({id:rm.id,prop:p.id,label:p.type==='Rooms'?C.roomLabel(rm.id):'Whole property'})),show=flt==='vacant'||openVac[p.id]||(!ts.length&&vs.length===1);
@@ -166,7 +166,7 @@ export function TenantEdit({params:tid,scrollRef,bottomInset}){
   const dirty=Object.keys(init).some(k=>init[k]!==f[k]);
   const save=()=>{const r=A.saveTenant(tid,f);if(!r.ok)return setErr({[r.field]:r.msg});ctx.run(r);};
   const archive=()=>{if(!gone)return ctx.toast('You can archive a tenant after they move out.');ctx.run(A.archiveTenant(tid,!t.archived),{back:1});};
-  const del=()=>{if(!A.canDeleteTenant(tid))return ctx.toast('This tenant has bills or payments. Archive them after they move out.');
+  const del=()=>{if(!A.canDeleteTenant(tid))return gone&&!t.archived?ctx.ask(`Archive ${C.first(t.name)} instead?`,'This tenant has bills or payments, so they can\'t be deleted. Archiving hides them and keeps their history.','Archive',()=>ctx.run(A.archiveTenant(tid,true),{back:1}),'primary'):ctx.toast('This tenant has bills or payments. Archive them after they move out.');
     ctx.ask(`Delete ${t.name}?`,'This tenant will be removed completely. Use it if they were added by mistake.','Delete',()=>ctx.run(A.deleteTenant(tid),{back:2}));};
   return <EditPage dirty={dirty} onSave={save} scrollRef={scrollRef} bottomInset={bottomInset}>
     <Field label="Name" value={f.name} onChangeText={set('name')} error={err.name}/>
@@ -220,7 +220,9 @@ function ChangeRent({tid}){
 function MoveOut({tid}){
   const ctx=useApp(),t=C.tenant(tid);
   const [d,setD]=useState(C.TODAY_ISO),[mode,setMode]=useState(C.S.settings.prorate),[m,setM]=useState('');
+  const sk=C.unbilledSkips(t.property_id);
   return <View><H3 sub={C.place(t)}>Move out {t.name}</H3>
+    {sk.length?<Note>Readings for {sk.map(C.monthName).join(' and ')} were skipped and are not billed yet. Enter this month's readings before {C.first(t.name)} leaves, so that electricity is charged.</Note>:null}
     <DateField label="Last day" value={d} onChange={setD}/>
     <View style={{marginBottom:14}}><RentChoice base={C.baseRent(t,d.slice(0,7))} date={d} value={mode} onChange={setMode}/></View>
     {C.meterOf(t.room_id)?<Field label="Final meter reading (optional)" keyboard="num" placeholder={'Last: '+C.meterOpen(C.meterOf(t.room_id),C.TODAY_ISO.slice(0,7))} value={m} onChangeText={setM}/>:null}

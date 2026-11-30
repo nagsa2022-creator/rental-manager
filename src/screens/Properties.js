@@ -79,7 +79,7 @@ function NodeSheet({id}){
   const kind=KIND[C.kindOf(n)],t=kind.toLowerCase(),hist=A.nodeHasHistory(id),group=C.kindOf(n)!=='room'&&!C.isLeaf(p,n);
   const save=()=>{const r=A.saveNode(id,f);if(!r.ok)return setErr({[r.field]:r.msg});ctx.run(r);};
   const archive=()=>ctx.ask(`Archive ${n.name}?`,`The ${t} and everything inside it is hidden and not charged. History is kept and you can restore it later.`,'Archive',()=>ctx.run(A.archiveNode(id,true)));
-  const del=()=>{if(hist)return ctx.toast('This has tenants or readings. Archive it instead.');ctx.ask(`Delete ${n.name}?`,'It and everything inside it will be removed completely.','Delete',()=>ctx.run(A.deleteNode(id)));};
+  const del=()=>{if(hist)return n.archived?ctx.toast('This has tenants or readings, so it can\'t be deleted.'):ctx.ask(`Archive ${n.name} instead?`,`This ${t} has tenants or readings, so it can't be deleted. Archiving hides it and keeps its history.`,'Archive',()=>ctx.run(A.archiveNode(id,true)),'primary');ctx.ask(`Delete ${n.name}?`,'It and everything inside it will be removed completely.','Delete',()=>ctx.run(A.deleteNode(id)));};
   return <View><H3 sub={C.roomLabel(id)}>{kind} settings</H3>
     <Field label="Name" value={f.name} onChangeText={set('name')} error={err.name}/>
     <View style={{marginBottom:6}}><Lbl>Electricity meter</Lbl><Seg options={METER_OPTS} value={f.meter} onChange={set('meter')}/></View>
@@ -149,7 +149,8 @@ export function PropertyEdit({params:pid,scrollRef,bottomInset}){
   const save=()=>{const r=A.saveProperty(pid,{...f,common:multi&&meters&&f.common});if(!r.ok)return setErr({[r.field]:r.msg});ctx.run(r);};
   const archive=()=>{const c=A.archiveProp(pid);if(!c.ok)return ctx.toast(c.msg);
     ctx.ask(`Archive ${p.name}?`,'It will be hidden from the monthly steps. History and reports are kept, and you can restore it later.','Archive',()=>ctx.run(A.doArchiveProp(pid)));};
-  const del=()=>{if(A.propHasHistory(pid))return ctx.toast('This property has tenants, bills or expenses. Archive it instead.');
+  const del=()=>{if(A.propHasHistory(pid)){if(p.archived)return ctx.toast('This property has tenants, bills or expenses, so it can\'t be deleted.');const c=A.archiveProp(pid);if(!c.ok)return ctx.toast(c.msg);
+    return ctx.ask(`Archive ${p.name} instead?`,'This property has tenants, bills or expenses, so it can\'t be deleted. Archiving hides it and keeps its history.','Archive',()=>ctx.run(A.doArchiveProp(pid)),'primary');}
     ctx.ask(`Delete ${p.name}?`,'It has never been used, so it will be removed completely.','Delete',()=>ctx.run(A.deleteProp(pid),{back:2}));};
   return <EditPage dirty={dirty} onSave={save} scrollRef={scrollRef} bottomInset={bottomInset}>
     <Field label="Property name" value={f.name} onChangeText={set('name')} error={err.name}/>

@@ -114,7 +114,9 @@ function tenantsIn(pid,k){
   return S.tenants.filter(t=>t.property_id===pid&&inMonth(t,k)&&!prop(pid).archived);
 }
 const billedTenants=k=>activeProps().flatMap(p=>tenantsIn(p.id,k));
-const occupants=(rid,k)=>S.tenants.filter(t=>t.room_id===rid&&inMonth(t,k));
+// A room change keeps the old room for earlier months (roomHist, oldest first).
+const roomAt=(t,k)=>((t.roomHist||[]).find(h=>k<=h.until)||{id:t.room_id}).id;
+const occupants=(rid,k)=>S.tenants.filter(t=>roomAt(t,k)===rid&&inMonth(t,k));
 function baseRent(t,k){let a=t.rents[0].amount;t.rents.forEach(r=>{if(r.from<=k)a=r.amount;});return a;}
 function rentFor(t,k){
   const b=baseRent(t,k),dim=daysIn(k);let days=dim;
@@ -181,7 +183,7 @@ function elecShares(pid,k,src){
 function freeze(pid,k){
   const r=rec(k),p=prop(pid),sh=elecShares(pid,k,r);
   Object.keys(r.bills).forEach(tid=>{if(tenant(tid).property_id===pid)delete r.bills[tid];});
-  S.tenants.filter(t=>t.property_id===pid&&inMonth(t,k)).forEach(t=>{r.bills[t.id]={rent:rentFor(t,k),elec:sh.out[t.id]||0,units:sh.info[t.room_id]?.units||0};});
+  S.tenants.filter(t=>t.property_id===pid&&inMonth(t,k)).forEach(t=>{r.bills[t.id]={rent:rentFor(t,k),elec:sh.out[t.id]||0,units:sh.info[roomAt(t,k)]?.units||0};});
   r.elecPaid[pid]=sh.paid;
 }
 
@@ -331,12 +333,15 @@ function toSplit(s){
 const holdText=b=>b>=0?`You hold ${fmt(b)}`:`Paid ${fmt(-b)} in advance`;
 
 // Who the tenant pays. Electricity always comes to the manager; rent can go straight to the owner.
-const ownerUpi=t=>owner(prop(t.property_id).owner_id)?.upi||'';
+const ownerOf=(t,k)=>owner(k?ownerAt(prop(t.property_id),k):prop(t.property_id).owner_id);
+const ownerUpi=(t,k)=>ownerOf(t,k)?.upi||'';
 const myUpi=()=>(S.settings.me&&S.settings.me.upi)||'';
-const rentPayee=t=>t.rentTo==='owner'?{upi:ownerUpi(t),name:owner(prop(t.property_id).owner_id)?.name}:{upi:myUpi()||ownerUpi(t),name:(S.settings.me&&S.settings.me.name)||'Manager'};
-const elecPayee=t=>({upi:myUpi()||ownerUpi(t),name:(S.settings.me&&S.settings.me.name)||'Manager'});
+const rentPayee=(t,k)=>t.rentTo==='owner'?{upi:ownerUpi(t,k),name:ownerOf(t,k)?.name}:{upi:myUpi()||ownerUpi(t,k),name:(S.settings.me&&S.settings.me.name)||'Manager'};
+const elecPayee=(t,k)=>({upi:myUpi()||ownerUpi(t,k),name:(S.settings.me&&S.settings.me.name)||'Manager'});
 const pendingBefore=(tid,k)=>{const ms=Object.keys(S.months).filter(m=>m<k&&dueLeft(tid,m)>0).sort();return {amt:ms.reduce((s,m)=>s+dueLeft(tid,m),0),months:ms.map(monthName).join(', ')};};
 // Months whose readings were skipped are covered by the next saved reading.
+// Skipped months not yet covered by a later saved reading.
+const unbilledSkips=pid=>{const ks=Object.keys(S.months).sort(),last=ks.filter(m=>S.months[m].saved?.[pid]).pop()||'';return ks.filter(m=>m>last&&S.months[m].skip?.[pid]);};
 const elecMonths=(pid,k)=>{const out=[k];let m=prevKey(k);while(peek(m)?.skip[pid]){out.unshift(m);m=prevKey(m);}return out;};
 function partOf(tid,k,part){
   const b=bill(tid,k),a=acctMonth(tid,k);
@@ -349,7 +354,7 @@ function waMessage(tid,k,part){
   const rent=part==='elec'?0:b.rent,water=part==='elec'?0:b.water,elec=part==='rent'?0:b.elec;
   const paidLines=(x.applied?`\n\u2705 From advance  : ${fmt(x.applied)}`:'')+(x.cash&&pa<tot?`\n\u2705 Received        : ${fmt(x.cash)}`:'')+(pa>0&&pa<tot?`\n\u26A0\uFE0F Balance          : ${fmt(tot-pa)}`:pa>=tot&&x.applied?`\n\u2705 Nothing to pay this month`:'');
   const pe=part==='elec'?{amt:0}:pendingBefore(tid,k),pending=pe.amt?`\n\u23F3 Pending earlier : ${fmt(pe.amt)} (${pe.months})\n\uD83D\uDCB0 Total to pay now: ${fmt(tot-pa+pe.amt)}`:'';
-  const ru=rentPayee(t).upi||'-',eu=elecPayee(t).upi||'-';
+  const ru=rentPayee(t,k).upi||'-',eu=elecPayee(t,k).upi||'-';
   const upi=part==='elec'?eu:part==='rent'||!elec||ru===eu?ru:`${ru} (rent), ${eu} (electricity)`;
   const em=elecMonths(t.property_id,k),ed=elecDue(t.property_id,k);
   const v={name:first(t.name),month:MONTHS[+k.split('-')[1]-1],year:k.slice(0,4),rent:fmt(rent),electricity:fmt(elec)+(em.length>1?` (${em.map(monthName).join(' and ')})`:''),water:fmt(water),total:fmt(tot),paid_lines:paidLines,pending,upi,
@@ -358,7 +363,7 @@ function waMessage(tid,k,part){
   return S.settings.template.split('\n').filter(l=>!Object.keys(zero).some(f=>zero[f]&&l.includes('{'+f+'}'))).join('\n').replace(/\{(\w+)\}/g,(m,f)=>v[f]!=null?v[f]:m);
 }
 function remindMessage(tid,k){
-  k=k||K();const t=tenant(tid),P=acctMonth(tid,k).parts,ru=rentPayee(t).upi||'-',eu=elecPayee(t).upi||'-';
+  k=k||K();const t=tenant(tid),P=acctMonth(tid,k).parts,ru=rentPayee(t,k).upi||'-',eu=elecPayee(t,k).upi||'-';
   const upi=!P||!(P.elec.left>0)?ru:!(P.rent.left>0)?eu:ru===eu?ru:`${ru} (rent), ${eu} (electricity)`;
   const v={name:first(t.name),month:MONTHS[+k.split('-')[1]-1],year:k.slice(0,4),balance:fmt(dueLeft(tid,k)),upi};
   return (S.settings.reminder||DEFAULT_REMINDER).replace(/\{(\w+)\}/g,(m,f)=>v[f]!=null?v[f]:m);
@@ -370,4 +375,4 @@ const fromNow=s=>{const d=Math.round((new Date(s+'T00:00')-new Date(TODAY_ISO+'T
   return d===0?'today':d===1?'tomorrow':d===-1?'yesterday':d>0?`in ${d} days`:`${-d} days ago`;};
 const remindedOn=tid=>peek(K())?.reminded?.[tid];
 
-export {toSplit,setNewMode,elecDue,rentPayee,elecPayee,pendingBefore,elecMonths,partOf,fromNow,pathOf,methodAt,agreeDays,agreeSoon,COMMON,propOfMeter,kindOf,parentOf,meterType,nodeAt,dead,kids,isLeaf,below,roots,rootKids,methodOf,billable,readingPlan,measured,tenantsUnder,commonOf,meterLabel,liveRooms,meterOf,roomLabel,S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};
+export {roomAt,unbilledSkips,toSplit,setNewMode,elecDue,rentPayee,elecPayee,pendingBefore,elecMonths,partOf,fromNow,pathOf,methodAt,agreeDays,agreeSoon,COMMON,propOfMeter,kindOf,parentOf,meterType,nodeAt,dead,kids,isLeaf,below,roots,rootKids,methodOf,billable,readingPlan,measured,tenantsUnder,commonOf,meterLabel,liveRooms,meterOf,roomLabel,S,setS,setToday,CATS,DEFAULT_REMINDER,DEFAULT_TEMPLATE,FIELDS,K,METHODS,METHOD_SHORT,MON,MONTHS,REMIND_FIELDS,TODAY,TODAY_ISO,acctMonth,activeOwners,activeProps,advMonth,advanceLeft,autoNoBill,badge,baseRent,bill,billedTenants,clearAutoNoBill,cur,currentTenants,dayMon,dayMonYr,daysIn,daysLate,dueDate,dueLeft,elecShares,expensesIn,first,fmt,freeze,holdText,inGroup,inMonth,iso,key,lastReading,ledger,mainOpen,meterOpen,monthLong,monthName,nextKey,occupants,openMonth,ordinal,owner,ownerAt,paidAmount,peek,place,prevKey,prop,propMonth,rate,rec,remindMessage,remindedOn,rentFor,room,roomProp,setOwner,status,tenant,tenantAcct,tenantsIn,thisMonth,uid,waMessage,waterFor};

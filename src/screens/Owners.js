@@ -62,7 +62,7 @@ export function OwnerEdit({params:oid,scrollRef,bottomInset}){
   const save=()=>{const r=A.saveOwner(oid,f);if(!r.ok)return setErr({[r.field]:r.msg});ctx.run(r);};
   const archive=()=>{const c=A.archiveCheck(oid);if(!c.ok)return ctx.toast(c.msg);
     ctx.ask(`Archive ${o.name}?`,'They will be hidden from lists. Their statement is kept, and you can restore them later.','Archive',()=>ctx.run(A.archiveOwner(oid)));};
-  const del=()=>{if(!A.canDeleteOwner(oid))return ctx.toast('This owner has properties or payments. Archive instead.');
+  const del=()=>{if(!A.canDeleteOwner(oid))return o.archived?ctx.toast('This owner has properties or payments, so they can\'t be deleted.'):ctx.ask(`Archive ${o.name} instead?`,'This owner has properties or payments, so they can\'t be deleted. Archiving hides them and keeps their statement.','Archive',()=>{const c=A.archiveCheck(oid);if(!c.ok)return ctx.toast(c.msg);ctx.run(A.archiveOwner(oid));},'primary');
     ctx.ask(`Delete ${o.name}?`,'This owner will be removed completely.','Delete',()=>ctx.run(A.deleteOwner(oid),{back:2}));};
   return <EditPage dirty={dirty} onSave={save} scrollRef={scrollRef} bottomInset={bottomInset}>
     <Field label="Name" value={f.name} onChangeText={set('name')} error={err.name}/>

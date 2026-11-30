@@ -8,7 +8,7 @@ import * as C from '../logic/core';
 
 // Text size setting: Large makes every font 15% bigger.
 export const fz=n=>C.S&&C.S.settings&&C.S.settings.textSize==='large'?Math.round(n*1.15):n;
-export function T({v,c,style,children,...p}){const f=StyleSheet.flatten([st.text,v&&st[v],c&&{color:TONE[c]||c},style]);return <Text style={[f,{fontSize:fz(f.fontSize||14)}]} {...p}>{children}</Text>;}
+export function T({v,c,style,children,...p}){const f=StyleSheet.flatten([st.text,v&&st[v],c&&{color:TONE[c]||c},style]);return <Text maxFontSizeMultiplier={1.3} style={[f,{fontSize:fz(f.fontSize||14)}]} {...p}>{children}</Text>;}
 export function Card({onPress,flush,hi,style,children}){
   const s=[st.card,flush&&{padding:0,overflow:'hidden'},hi&&{borderColor:COL.primary},style];
   return onPress?<Pressable onPress={onPress} style={({pressed})=>[s,pressed&&{borderColor:COL.primaryDark}]}>{children}</Pressable>:<View style={s}>{children}</View>;
@@ -18,13 +18,13 @@ const BTN={primary:[COL.primaryDark,'#fff'],green:[COL.green,'#fff'],wa:[COL.wa,
 export function Btn({title,onPress,kind='primary',sm,flex,disabled,style}){
   const [bg,fg]=BTN[kind];
   return <Pressable disabled={disabled} onPress={onPress} style={({pressed})=>[st.btn,sm&&{height:40,paddingHorizontal:14},{backgroundColor:bg},kind==='outline'&&{borderWidth:1,borderColor:COL.border},kind==='danger'&&{borderWidth:1,borderColor:COL.danger},flex!=null&&{flex},(disabled||pressed)&&{opacity:disabled?0.4:0.75},style]}>
-    <Text style={{color:fg,fontSize:fz(sm?14:15),fontWeight:'600'}} numberOfLines={1}>{title}</Text></Pressable>;
+    <Text maxFontSizeMultiplier={1.3} style={{color:fg,fontSize:fz(sm?14:15),fontWeight:'600'}} numberOfLines={1}>{title}</Text></Pressable>;
 }
 export const Gap=({h=10})=><View style={{height:h}}/>;
-export function Link({title,onPress,style,small}){return <Pressable onPress={onPress} hitSlop={8}><Text style={[{color:COL.primary,fontWeight:'600',fontSize:fz(small?12:14)},style]}>{title}</Text></Pressable>;}
-export function Badge({b}){const [bg,fg]=BADGE[b.kind];return <View style={[st.badge,{backgroundColor:bg}]}><Text style={{color:fg,fontSize:fz(12),fontWeight:'600'}}>{b.text}</Text></View>;}
-export function Tag({children,c}){return <View style={st.tag}><Text style={{fontSize:11,color:c?TONE[c]:COL.sec}}>{children}</Text></View>;}
-export function Section({children,style}){return <Text style={[st.section,style]}>{String(children).toUpperCase()}</Text>;}
+export function Link({title,onPress,style,small}){return <Pressable onPress={onPress} hitSlop={8}><Text maxFontSizeMultiplier={1.3} style={[{color:COL.primary,fontWeight:'600',fontSize:fz(small?12:14)},style]}>{title}</Text></Pressable>;}
+export function Badge({b}){const [bg,fg]=BADGE[b.kind];return <View style={[st.badge,{backgroundColor:bg}]}><Text maxFontSizeMultiplier={1.3} style={{color:fg,fontSize:fz(12),fontWeight:'600'}}>{b.text}</Text></View>;}
+export function Tag({children,c}){return <View style={st.tag}><Text maxFontSizeMultiplier={1.3} style={{fontSize:11,color:c?TONE[c]:COL.sec}}>{children}</Text></View>;}
+export function Section({children,style}){return <Text maxFontSizeMultiplier={1.3} style={[st.section,style]}>{String(children).toUpperCase()}</Text>;}
 export function Line({l,r,total,onPress,rc,lc,children}){
   const body=<View style={[st.line,total&&st.lineTotal]}>
     {typeof l==='string'?<T style={[{flex:1,fontSize:15},total&&{fontWeight:'700',fontSize:17}]} c={lc}>{l}</T>:<View style={{flex:1}}>{l}</View>}
@@ -32,9 +32,9 @@ export function Line({l,r,total,onPress,rc,lc,children}){
   return onPress?<Pressable onPress={onPress}>{body}</Pressable>:body;
 }
 export const Chev=()=><Feather name="chevron-right" size={20} color={COL.muted}/>;
-export function Note({children}){return <View style={st.note}><Text style={{color:COL.warning,fontSize:13}}>{children}</Text></View>;}
+export function Note({children}){return <View style={st.note}><Text maxFontSizeMultiplier={1.3} style={{color:COL.warning,fontSize:13}}>{children}</Text></View>;}
 export function Empty({children}){return <View style={{padding:24,alignItems:'center'}}>{typeof children==='string'?<T c="muted" style={{textAlign:'center'}}>{children}</T>:children}</View>;}
-export function Preview({text}){return <View style={st.preview}><Text style={{color:COL.prevText,fontSize:13,lineHeight:21}}>{text}</Text></View>;}
+export function Preview({text}){return <View style={st.preview}><Text maxFontSizeMultiplier={1.3} style={{color:COL.prevText,fontSize:13,lineHeight:21}}>{text}</Text></View>;}
 export function Divider(){return <View style={{height:1,backgroundColor:COL.border}}/>;}
 export function ListItem({onPress,children,right,left}){
   return <Pressable onPress={onPress} style={({pressed})=>[st.listItem,pressed&&onPress&&{backgroundColor:COL.alt}]}>{left||null}<View style={{flex:1}}>{children}</View>{right!==undefined?right:onPress?<Chev/>:null}</Pressable>;
@@ -44,7 +44,7 @@ export function Field({label,value,onChangeText,keyboard,placeholder,editable=tr
   const kb=keyboard==='num'?'numeric':keyboard==='phone'?'phone-pad':'default';
   return <View style={[{marginBottom:14},style]}>
     {label?<T style={st.label}>{label}</T>:null}
-    <TextInput value={value==null?'':String(value)} onChangeText={onChangeText} keyboardType={kb} placeholder={placeholder} placeholderTextColor={COL.muted}
+    <TextInput maxFontSizeMultiplier={1.3} value={value==null?'':String(value)} onChangeText={onChangeText} keyboardType={kb} placeholder={placeholder} placeholderTextColor={COL.muted}
       editable={editable} multiline={multiline} onBlur={onBlur} autoFocus={autoFocus} ref={inputRef} returnKeyType={returnKeyType}
       onSubmitEditing={onSubmitEditing} blurOnSubmit={onSubmitEditing?false:undefined}
       style={[st.input,{fontSize:fz(16)},multiline&&{height:180,textAlignVertical:'top',paddingTop:12},!editable&&{opacity:0.5},(err||error)&&{borderColor:COL.danger}]}/>
@@ -61,7 +61,7 @@ export function EditField({label,value,onSave,keyboard,style,editable}){
 }
 export function Seg({options,value,onChange}){
   return <View style={st.seg}>{options.map(([v,l])=><Pressable key={v} onPress={()=>onChange(v)} style={[st.segBtn,v===value&&{backgroundColor:COL.primaryDark}]}>
-    <Text style={{color:v===value?'#fff':COL.sec,fontWeight:'600',fontSize:fz(13),textAlign:'center'}}>{l}</Text></Pressable>)}</View>;
+    <Text maxFontSizeMultiplier={1.3} style={{color:v===value?'#fff':COL.sec,fontWeight:'600',fontSize:fz(13),textAlign:'center'}}>{l}</Text></Pressable>)}</View>;
 }
 export function Select({label,options,value,onChange,style}){
   const [open,setOpen]=useState(false),cur=options.find(o=>o[0]===value);
@@ -126,7 +126,7 @@ const cell=x=>x!=null&&typeof x==='object'?x:{t:x==null?'':String(x)};
 export function Table({head,rows,foot,widths}){
   const w=i=>(widths&&widths[i])||100;
   const R=(cells,bold,isHead,k)=><View key={k} style={[st.tr,isHead&&{backgroundColor:COL.alt}]}>{cells.map((x,i)=>{const c=cell(x);
-    return <Text key={i} style={[{width:w(i),paddingHorizontal:8,paddingVertical:10,fontSize:isHead?12:13,color:isHead?COL.sec:c.c?TONE[c.c]:COL.text},(bold||isHead)&&{fontWeight:'700'},i===0&&{paddingLeft:16}]}>{c.t}</Text>;})}</View>;
+    return <Text maxFontSizeMultiplier={1.3} key={i} style={[{width:w(i),paddingHorizontal:8,paddingVertical:10,fontSize:isHead?12:13,color:isHead?COL.sec:c.c?TONE[c.c]:COL.text},(bold||isHead)&&{fontWeight:'700'},i===0&&{paddingLeft:16}]}>{c.t}</Text>;})}</View>;
   return <Card flush><ScrollView horizontal>
     <View>{R(head,false,true,'h')}{rows.map((r,i)=>R(r,false,false,i))}{foot?R(foot,true,false,'f'):null}</View></ScrollView></Card>;
 }
@@ -146,13 +146,13 @@ export const st=StyleSheet.create({
   preview:{backgroundColor:COL.prevBg,borderWidth:1,borderColor:COL.prevBorder,borderRadius:10,padding:14,marginTop:12},
   listItem:{flexDirection:'row',alignItems:'center',paddingVertical:14,paddingHorizontal:16,borderBottomWidth:1,borderBottomColor:COL.border,gap:10},
   label:{fontSize:13,color:COL.sec,marginBottom:6},
-  input:{minHeight:48,borderWidth:1,borderColor:COL.border,backgroundColor:COL.bg,borderRadius:10,paddingHorizontal:14,color:COL.text,fontSize:16},
+  input:{minHeight:48,borderWidth:1,borderColor:COL.field,backgroundColor:COL.bg,borderRadius:10,paddingHorizontal:14,color:COL.text,fontSize:16},
   seg:{flexDirection:'row',backgroundColor:COL.bg,borderWidth:1,borderColor:COL.border,borderRadius:10,padding:3,gap:3},
   segBtn:{flex:1,minHeight:40,borderRadius:8,alignItems:'center',justifyContent:'center',paddingHorizontal:4},
   options:{borderWidth:1,borderColor:COL.border,borderRadius:10,marginTop:4,backgroundColor:COL.card,overflow:'hidden'},
   option:{paddingVertical:13,paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:COL.border},
   check:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:14,borderBottomWidth:1,borderBottomColor:COL.border},
-  box:{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:COL.border,alignItems:'center',justifyContent:'center'},
+  box:{width:24,height:24,borderRadius:6,borderWidth:2,borderColor:COL.field,alignItems:'center',justifyContent:'center'},
   month:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:10,marginBottom:10},
   mcell:{width:'31%',paddingVertical:12,borderRadius:10,borderWidth:1,borderColor:COL.border,backgroundColor:COL.alt,alignItems:'center'},
   avatar:{width:36,height:36,borderRadius:18,backgroundColor:COL.alt,borderWidth:1,borderColor:COL.border,alignItems:'center',justifyContent:'center'},

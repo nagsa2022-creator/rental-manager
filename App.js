@@ -105,17 +105,17 @@ function Main(){
   const bar=!kb,isEdit=v.screen.endsWith('Edit');
   return <AppCtx.Provider value={ctx}>
     <View style={{flex:1,backgroundColor:COL.bg}}>
-      {v.screen==='home'?<View style={[s.brand,{paddingTop:insets.top+6}]}><Text style={s.app}>Rental Manager</Text></View>:<View style={{height:insets.top,backgroundColor:COL.head}}/>}
+      {v.screen==='home'?<View style={[s.brand,{paddingTop:insets.top+6}]}><Text maxFontSizeMultiplier={1.3} style={s.app}>Rental Manager</Text></View>:<View style={{height:insets.top,backgroundColor:COL.head}}/>}
       <View style={s.header}>
         {stack.length>1?<Pressable style={s.hbtn} onPress={back}><Feather name="arrow-left" size={22} color={COL.text}/></Pressable>:<View style={{width:14}}/>}
-        <Text style={[s.title,{fontSize:fz(17)}]} numberOfLines={1}>{title}</Text>
-        {EDIT_OF[v.screen]&&found?<Pressable style={s.hedit} onPress={()=>go(EDIT_OF[v.screen],v.params)} hitSlop={6}><Feather name="edit-2" size={15} color={COL.primary}/><Text style={s.editTxt}>Edit</Text></Pressable>:null}
+        <Text maxFontSizeMultiplier={1.3} style={[s.title,{fontSize:fz(17)}]} numberOfLines={1}>{title}</Text>
+        {EDIT_OF[v.screen]&&found?<Pressable style={s.hedit} onPress={()=>go(EDIT_OF[v.screen],v.params)} hitSlop={6}><Feather name="edit-2" size={15} color={COL.primary}/><Text maxFontSizeMultiplier={1.3} style={s.editTxt}>Edit</Text></Pressable>:null}
         {!isEdit&&v.screen!=='search'?<Pressable style={s.hbtn} onPress={()=>go('search')}><Feather name="search" size={20} color={COL.text}/></Pressable>:<View style={{width:8}}/>}
       </View>
       <Screen key={v.screen+(v.params||'')+stack.length} params={v.params} scrollRef={scroll} bottomInset={bar?0:insets.bottom}/>
       {bar?<View style={[s.tabs,{paddingBottom:insets.bottom}]}>{TABS.map(([sc,l,ic])=>{const on=sc===active;
         return <Pressable key={sc} style={s.tab} onPress={()=>jump(sc)}><Feather name={ic} size={20} color={on?COL.primary:COL.muted}/>
-          <Text style={{fontSize:11,marginTop:3,fontWeight:'600',color:on?COL.primary:COL.muted}}>{l}</Text></Pressable>;})}</View>:null}
+          <Text maxFontSizeMultiplier={1.3} style={{fontSize:11,marginTop:3,fontWeight:'600',color:on?COL.primary:COL.muted}}>{l}</Text></Pressable>;})}</View>:null}
       {sheet?<SheetHost sheet={sheet} onClose={closeSheet} toast={toastMsg?<Toast t={toastMsg} hide={hideToast} bottom={insets.bottom}/>:null}/>:null}
       {!sheet&&toastMsg?<Toast t={toastMsg} hide={hideToast} bottom={insets.bottom+(bar?64:0)}/>:null}
     </View>
@@ -134,7 +134,7 @@ function Search(){
   },[q]);
   return <View style={{flex:1,padding:16}}>
     <View style={s.search}><Feather name="search" size={18} color={COL.muted}/>
-      <TextInput autoFocus value={q} onChangeText={setQ} placeholder="Name, flat or room, phone" placeholderTextColor={COL.muted} style={{flex:1,color:COL.text,fontSize:fz(15),paddingVertical:10}}/>
+      <TextInput maxFontSizeMultiplier={1.3} autoFocus value={q} onChangeText={setQ} placeholder="Name, flat or room, phone" placeholderTextColor={COL.muted} style={{flex:1,color:COL.text,fontSize:fz(15),paddingVertical:10}}/>
       {q?<Pressable onPress={()=>setQ('')} hitSlop={8}><Feather name="x" size={18} color={COL.muted}/></Pressable>:null}</View>
     <ScrollView keyboardShouldPersistTaps="handled">
       {q.trim()?(res.length?res.map(([sc,id,n,sub])=><Pressable key={sc+id} style={s.res} onPress={()=>ctx.replace(sc,id)}><T style={{fontWeight:'600'}}>{n}</T><T v="small">{sub}</T></Pressable>)
@@ -156,8 +156,8 @@ function Confirm({title,text,ok,kind,onOk,onCancel,cancel='Cancel'}){
     <Pair a={<Btn title={cancel} kind="outline" onPress={onCancel}/>} b={<Btn title={ok} kind={kind} onPress={onOk}/>}/></View>;
 }
 function Toast({t,hide,bottom}){
-  return <View style={[s.toast,{bottom:bottom+90}]}><Text style={{color:COL.text,flex:1,fontSize:14}}>{t.text}</Text>
-    {t.undo?<Pressable onPress={()=>{t.undo();hide();}} hitSlop={8}><Text style={{color:COL.primary,fontWeight:'700',fontSize:14}}>UNDO</Text></Pressable>:null}</View>;
+  return <View style={[s.toast,{bottom:bottom+90}]}><Text maxFontSizeMultiplier={1.3} style={{color:COL.text,flex:1,fontSize:14}}>{t.text}</Text>
+    {t.undo?<Pressable onPress={()=>{t.undo();hide();}} hitSlop={8}><Text maxFontSizeMultiplier={1.3} style={{color:COL.primary,fontWeight:'700',fontSize:14}}>UNDO</Text></Pressable>:null}</View>;
 }
 
 export default function App(){
@@ -174,7 +174,7 @@ const s=StyleSheet.create({
   title:{flex:1,color:COL.text,fontWeight:'600'},
   tabs:{flexDirection:'row',backgroundColor:COL.head,borderTopWidth:1,borderTopColor:COL.border},
   tab:{flex:1,alignItems:'center',justifyContent:'center',paddingTop:8,paddingBottom:8},
-  search:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderColor:COL.border,borderRadius:10,paddingHorizontal:12,marginBottom:12,backgroundColor:COL.card},
+  search:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderColor:COL.field,borderRadius:10,paddingHorizontal:12,marginBottom:12,backgroundColor:COL.card},
   res:{padding:12,borderRadius:10,backgroundColor:COL.card,borderWidth:1,borderColor:COL.border,marginBottom:8},
   sheet:{backgroundColor:COL.card,borderTopLeftRadius:16,borderTopRightRadius:16,maxHeight:'88%',borderWidth:1,borderColor:COL.border},
   toast:{position:'absolute',left:16,right:16,backgroundColor:COL.alt,borderWidth:1,borderColor:COL.border,borderRadius:10,padding:14,flexDirection:'row',alignItems:'center',gap:12},

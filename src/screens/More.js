@@ -78,7 +78,7 @@ export function More({scrollRef,bottomInset}){
         <Seg options={[['full','Full month'],['days','Only days stayed']]} value={s.prorate} onChange={v=>{setOpt('prorate',v);ctx.toast('Saved');}}/></View></Card>
     <Section>Display</Section><Card><T v="name" style={{marginBottom:8}}>Text size</T>
       <Seg options={[['normal','Normal'],['large','Large']]} value={s.textSize||'normal'} onChange={v=>setOpt('textSize',v)}/></Card>
-    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.4.1</T>
+    <T v="small" style={{textAlign:'center',marginTop:8}}>Rental Manager 3.4.2</T>
   </Page>;
 }
 
@@ -90,7 +90,7 @@ function MsgEditor({field,def,fields,preview}){
   const reset=()=>ctx.ask(field==='template'?'Reset the bill message?':'Reset the reminder message?','Your changes will be replaced by the default text.','Reset',()=>{const before=v;change(def);
     ctx.toast(field==='template'?'Template reset':'Reminder reset',()=>change(before));});
   return <View>
-    <TextInput multiline value={v} onChangeText={change} onSelectionChange={e=>{sel.current=e.nativeEvent.selection;}} style={[st.input,{minHeight:field==='template'?260:130,textAlignVertical:'top',paddingTop:12,fontSize:14}]}/>
+    <TextInput maxFontSizeMultiplier={1.3} multiline value={v} onChangeText={change} onSelectionChange={e=>{sel.current=e.nativeEvent.selection;}} style={[st.input,{minHeight:field==='template'?260:130,textAlignVertical:'top',paddingTop:12,fontSize:14}]}/>
     <View style={{flexDirection:'row',flexWrap:'wrap',marginVertical:10}}>{fields.map(([f,l])=><Pressable key={f} onPress={()=>insert(f)} style={{paddingHorizontal:10,paddingVertical:6,borderRadius:14,backgroundColor:COL.alt,borderWidth:1,borderColor:COL.border,marginRight:6,marginBottom:6}}><T style={{fontSize:12}}>{l}</T></Pressable>)}</View>
     {preview?<Preview text={preview()}/>:null}<Gap h={12}/>
     <Btn kind="outline" title={field==='template'?'Reset to default':'Reset reminder'} onPress={reset}/></View>;

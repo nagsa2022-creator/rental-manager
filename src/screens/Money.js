@@ -119,12 +119,12 @@ function ElecDetail({pid,m}){
 
 const PART={rent:'Rent',elec:'Electricity'};
 function qrList(t,k,pt){
-  const b=C.bill(t.id,k),ru=C.rentPayee(t),eu=C.elecPayee(t);
+  const b=C.bill(t.id,k),ru=C.rentPayee(t,k),eu=C.elecPayee(t,k);
   if(b.split&&!pt&&b.elec&&ru.upi!==eu.upi)return [['rent','Rent QR'],['elec','Electricity QR']];
   return [[pt,'Send QR']];
 }
 function sendQr(ctx,t,k,pt){
-  const x=C.partOf(t.id,k,pt),left=x.due-x.paid,payee=pt==='elec'?C.elecPayee(t):C.rentPayee(t);
+  const x=C.partOf(t.id,k,pt),left=x.due-x.paid,payee=pt==='elec'?C.elecPayee(t,k):C.rentPayee(t,k);
   if(!payee.upi)return ctx.toast('Add a UPI ID first (More, My details, or the owner page)');
   if(Math.round(left)<1)return ctx.toast('Nothing left to pay');
   const what=C.monthName(k)+' '+(pt==='elec'?'electricity':pt==='rent'?'rent':'bill');
@@ -218,7 +218,16 @@ function PaySplit({tid,k}){
       b={P.elec.due?<Field label="Electricity received" keyboard="num" placeholder="0" value={f.elec} onChangeText={set('elec')}/>:null}/>
     <T v="small" style={{marginTop:-6,marginBottom:12}}>Anything above the bill is kept as advance for next month.</T>
     <SheetBtns ok="Save" kind="green" onOk={()=>ctx.run(A.savePaySplit(tid,k,f))}/>
-    {r.paid[tid]||r.paidE[tid]?<View style={{marginTop:10}}><Btn kind="danger" title="Mark as not paid" onPress={()=>ctx.ask(`Mark ${C.first(t.name)} as not paid?`,'The payments for this month will be removed.','Mark as not paid',()=>ctx.run(A.unpay(tid,k)))}/></View>:null}</View>;
+    {r.paid[tid]||r.paidE[tid]?<View style={{marginTop:10}}><Btn kind="danger" title="Mark as not paid" onPress={()=>ctx.sheet(<Unpay tid={tid} k={k}/>)}/></View>:null}</View>;
+}
+function Unpay({tid,k}){
+  const ctx=useApp(),r=C.rec(k),t=C.tenant(tid),both=r.paid[tid]&&r.paidE[tid];
+  const go=part=>ctx.run(A.unpay(tid,k,part));
+  return <View><H3 sub="The payment you pick is removed for this month.">Mark {C.first(t.name)} as not paid</H3>
+    {r.paid[tid]?<View style={{marginBottom:10}}><Btn kind="danger" title={'Rent only ('+C.fmt(r.paid[tid].cash)+')'} onPress={()=>go('rent')}/></View>:null}
+    {r.paidE[tid]?<View style={{marginBottom:10}}><Btn kind="danger" title={'Electricity only ('+C.fmt(r.paidE[tid].cash)+')'} onPress={()=>go('elec')}/></View>:null}
+    {both?<View style={{marginBottom:10}}><Btn kind="danger" title="Both" onPress={()=>go()}/></View>:null}
+    <Btn kind="outline" title="Cancel" onPress={ctx.closeSheet}/></View>;
 }
 function PayOne({tid,k}){
   const ctx=useApp(),r=C.rec(k),t=C.tenant(tid),b=C.bill(tid,k),p=r.paid[tid],a=C.acctMonth(tid,k);
